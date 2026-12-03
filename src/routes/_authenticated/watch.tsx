@@ -909,3 +909,267 @@ function VoicePanel({ roomId, userId }: { roomId: string; userId: string }) {
     if (a) {
       a.srcObject = null;
       a.remove();
+      audiosRef.current.delete(remoteId);
+    }
+    setPeerCount(peersRef.current.size);
+  }, []);
+
+  const createPeer = useCallback(
+    (remoteId: string) => {
+      cleanupPeer(remoteId);
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      peersRef.current.set(remoteId, pc);
+      setPeerCount(peersRef.current.size);
+
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => pc.addTrack(track, streamRef.current!));
+      }
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          send({ kind: "ice", from: userId, to: remoteId, candidate: ev.candidate.toJSON() });
+        }
+      };
+
+      pc.ontrack = (ev) => {
+        let el = audiosRef.current.get(remoteId);
+        if (!el) {
+          el = document.createElement("audio");
+          el.autoplay = true;
+          audiosRef.current.set(remoteId, el);
+          audioContainerRef.current?.appendChild(el);
+        }
+        el.srcObject = ev.streams[0] ?? new MediaStream([ev.track]);
+        el.play().catch(() => {});
+      };
+
+      return pc;
+    },
+    [userId, send, cleanupPeer],
+  );
+
+  const startVoice = useCallback(async () => {
+    setError(null);
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      streamRef.current = stream;
+      setOn(true);
+    } catch {
+      setError("Microphone permission denied");
+      return;
+    }
+
+    const channel = supabase.channel(`voice-${roomId}`, { config: { broadcast: { self: false } } });
+    channelRef.current = channel;
+
+    channel.on("broadcast", { event: "signal" }, async ({ payload }) => {
+      const p = payload as { kind: string; from: string; to?: string; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
+      if (!p || p.from === userId) return;
+      if (p.to && p.to !== userId) return;
+
+      if (p.kind === "hello") {
+        const pc = createPeer(p.from);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        send({ kind: "offer", from: userId, to: p.from, sdp: offer });
+      } else if (p.kind === "offer" && p.sdp) {
+        const pc = createPeer(p.from);
+        await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        send({ kind: "answer", from: userId, to: p.from, sdp: answer });
+      } else if (p.kind === "answer" && p.sdp) {
+        const pc = peersRef.current.get(p.from);
+        if (pc) await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+      } else if (p.kind === "ice" && p.candidate) {
+        const pc = peersRef.current.get(p.from);
+        if (pc) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(p.candidate));
+          } catch {
+            /* noop */
+          }
+        }
+      } else if (p.kind === "bye") {
+        cleanupPeer(p.from);
+      }
+    });
+
+    await new Promise<void>((resolve) => {
+      channel.subscribe((status) => {
+        if (status === "SUBSCRIBED") resolve();
+      });
+    });
+
+    send({ kind: "hello", from: userId });
+  }, [roomId, userId, createPeer, send, cleanupPeer]);
+
+  const stopVoice = useCallback(() => {
+    if (channelRef.current) {
+      try {
+        channelRef.current.send({ type: "broadcast", event: "signal", payload: { kind: "bye", from: userId } });
+      } catch {
+        /* noop */
+      }
+      supabase.removeChannel(channelRef.current);
+      channelRef.current = null;
+    }
+    peersRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {
+        /* noop */
+      }
+    });
+    peersRef.current.clear();
+    audiosRef.current.forEach((el) => {
+      el.srcObject = null;
+      el.remove();
+    });
+    audiosRef.current.clear();
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setOn(false);
+    setMuted(false);
+    setPeerCount(0);
+  }, [userId]);
+
+  const toggleMute = useCallback(() => {
+    const s = streamRef.current;
+    if (!s) return;
+    const next = !muted;
+    s.getAudioTracks().forEach((t) => (t.enabled = !next));
+    setMuted(next);
+  }, [muted]);
+
+  useEffect(() => () => stopVoice(), [stopVoice]);
+
+  return (
+    <div className="rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-sm font-medium">Voice call</div>
+          <div className="text-xs text-muted-foreground">
+            {on ? (muted ? "Muted" : "Live connected") : "Off"}
+            {on && peerCount > 0 && ` · ${peerCount} in call`}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          {on && (
+            <Button onClick={toggleMute} variant={muted ? "outline" : "default"} size="sm" className="rounded-full">
+              {muted ? <MicOff className="mr-1 h-3.5 w-3.5" /> : <Mic className="mr-1 h-3.5 w-3.5" />}
+              {muted ? "Unmute" : "Mute"}
+            </Button>
+          )}
+          <Button onClick={on ? stopVoice : startVoice} variant={on ? "ghost" : "outline"} size="sm" className="rounded-full">
+            {on ? "Leave voice" : "Join voice"}
+          </Button>
+        </div>
+      </div>
+      {error && (
+        <div className="mt-2 flex items-center gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      <div ref={audioContainerRef} className="hidden" aria-hidden />
+    </div>
+  );
+}
+
+/* ---------------- Chat with Dedicated Voice Preview & Discard ---------------- */
+
+function ChatPanel({
+  roomId,
+  userId,
+  messages,
+  members,
+  setMessages,
+  onNewMessageSent,
+}: {
+  roomId: string;
+  userId: string;
+  messages: Message[];
+  members: Member[];
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
+  onNewMessageSent: (msg: Message) => void;
+}) {
+  const [text, setText] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const [preview, setPreview] = useState<{ blob: Blob; seconds: number; url: string } | null>(null);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
+
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Signed URLs for voice notes
+  useEffect(() => {
+    const missing = messages.filter((m) => m.kind === "voice" && m.audio_path && !audioUrls[m.id]);
+    if (missing.length === 0) return;
+    const paths = missing.flatMap((m) => (m.audio_path ? [m.audio_path] : []));
+    void signedUrls("voice-notes", paths).then((byPath) => {
+      const entries = missing.map((m) => [m.id, m.audio_path ? byPath[m.audio_path] ?? "" : ""] as const);
+      setAudioUrls((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+    });
+  }, [messages, audioUrls]);
+
+  // Clean up preview blob URL on unmount
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+      if (timerRef.current) window.clearInterval(timerRef.current);
+    };
+  }, [preview]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages.length]);
+
+  const nameMap = useMemo(() => {
+    const m = new Map<string, string>();
+    members.forEach((mem) => mem.display_name && m.set(mem.user_id, mem.display_name));
+    return m;
+  }, [members]);
+
+  const send = async () => {
+    const message = text.trim();
+    if (!message) return;
+    setText("");
+    const { data, error } = await supabase
+      .from("watch_messages")
+      .insert({ room_id: roomId, sender_id: userId, message, kind: "text" })
+      .select()
+      .single();
+
+    if (error || !data) {
+      toast.error("Failed to send");
+      setText(message);
+      return;
+    }
+    const msg = data as Message;
+    setMessages((cur) => (cur.some((item) => item.id === msg.id) ? cur : [...cur, msg]));
+    onNewMessageSent(msg);
+  };
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      setRecordSeconds(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        strea
