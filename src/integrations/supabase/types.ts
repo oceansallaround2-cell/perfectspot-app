@@ -22,6 +22,7 @@ export type Database = {
           title: string
           uploader_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -47,6 +48,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           connection_key_ciphertext: string
           connector_id: string
@@ -79,6 +81,7 @@ export type Database = {
           title: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           creator_id: string
@@ -117,6 +120,7 @@ export type Database = {
           mood: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           author_id: string
           content: string
@@ -145,6 +149,7 @@ export type Database = {
           sender_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -173,6 +178,7 @@ export type Database = {
           updated_at: string | null
           uploader_id: string
         }
+        ComputedFields: never
         Insert: {
           caption?: string | null
           created_at?: string
@@ -209,6 +215,7 @@ export type Database = {
           title: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           actor_id: string
           body?: string | null
@@ -241,6 +248,7 @@ export type Database = {
           partner_name: string
           username: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name: string
@@ -266,6 +274,7 @@ export type Database = {
           p256dh: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -293,6 +302,7 @@ export type Database = {
           target_type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           emoji: string
@@ -325,6 +335,7 @@ export type Database = {
           updated_at: string
           voice_path: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           creator_id: string
@@ -361,6 +372,7 @@ export type Database = {
           id: string
           position: number
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
@@ -393,6 +405,7 @@ export type Database = {
           position: number
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_id: string
@@ -426,6 +439,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           completed?: boolean
           event_id: string
@@ -460,6 +474,7 @@ export type Database = {
           id: string
           wish: string
         }
+        ComputedFields: never
         Insert: {
           author_id: string
           created_at?: string
@@ -496,6 +511,7 @@ export type Database = {
           room_id: string
           sender_id: string
         }
+        ComputedFields: never
         Insert: {
           audio_path?: string | null
           audio_url?: string | null
@@ -535,6 +551,7 @@ export type Database = {
           room_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           joined_at?: string
@@ -568,6 +585,7 @@ export type Database = {
           position_seconds: number
           video_url: string | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
