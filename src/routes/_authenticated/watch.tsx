@@ -1,1 +1,605 @@
 
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Tv,
+  Copy,
+  Check,
+  LogOut,
+  Send,
+  Mic,
+  MicOff,
+  Users,
+  Play,
+  Pause,
+  Link2,
+  AlertCircle,
+  Square,
+  Trash2,
+  HardDrive,
+  MessageCircle,
+  RotateCcw,
+  Info,
+} from "lucide-react";
+
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { signedUrls, formatTime } from "@/lib/media";
+
+export const Route = createFileRoute("/_authenticated/watch")({
+  component: WatchTogether,
+});
+
+interface Room {
+  id: string;
+  code: string;
+  creator_id: string;
+  video_url: string | null;
+  is_playing: boolean;
+  position_seconds: number;
+  last_sync_at: string;
+  created_at: string;
+}
+
+interface Member {
+  id: string;
+  room_id: string;
+  user_id: string;
+  joined_at: string;
+  display_name?: string;
+}
+
+interface Message {
+  id: string;
+  room_id: string;
+  sender_id: string;
+  message: string;
+  created_at: string;
+  kind?: string | null;
+  audio_path?: string | null;
+  duration_seconds?: number | null;
+}
+
+function genCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let s = "";
+  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}
+
+function parseYouTubeId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes("youtu.be")) return u.pathname.slice(1) || null;
+    if (u.hostname.includes("youtube.com")) {
+      if (u.pathname === "/watch") return u.searchParams.get("v");
+      if (u.pathname.startsWith("/embed/")) return u.pathname.split("/")[2] || null;
+      if (u.pathname.startsWith("/shorts/")) return u.pathname.split("/")[2] || null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseDriveFileId(url: string): string | null {
+  const m = url.match(/drive\.google\.com\/file\/d\/([^/?&#]+)/) ?? url.match(/[?&]id=([^&]+)/);
+  return m?.[1] ?? null;
+}
+
+function drivePreviewUrl(fileId: string) {
+  return `https://drive.google.com/file/d/${fileId}/preview`;
+}
+
+function WatchTogether() {
+  const { user } = Route.useRouteContext();
+  const [room, setRoom] = useState<Room | null>(null);
+  const [joinCode, setJoinCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCreate = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      for (let i = 0; i < 5; i++) {
+        const code = genCode();
+        const { data, error: e } = await supabase
+          .from("watch_rooms")
+          .insert({ code, creator_id: user.id })
+          .select()
+          .single();
+        if (!e && data) {
+          await supabase.from("watch_room_members").upsert(
+            { room_id: data.id, user_id: user.id },
+            { onConflict: "room_id,user_id" },
+          );
+          setRoom(data as Room);
+          return;
+        }
+        if (e && !e.message.toLowerCase().includes("duplicate")) throw e;
+      }
+      throw new Error("Could not generate a unique code, please try again.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create room.");
+    } finally {
+      setBusy(false);
+    }
+  }, [user.id]);
+
+  const handleJoin = useCallback(async () => {
+    const code = joinCode.trim().toUpperCase();
+    if (!code) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { data, error: e } = await supabase
+        .from("watch_rooms")
+        .select("*")
+        .eq("code", code)
+        .maybeSingle();
+      if (e) throw e;
+      if (!data) {
+        setError("Invalid room code.");
+        return;
+      }
+      await supabase.from("watch_room_members").upsert(
+        { room_id: data.id, user_id: user.id },
+        { onConflict: "room_id,user_id" },
+      );
+      setRoom(data as Room);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to join room.");
+    } finally {
+      setBusy(false);
+    }
+  }, [joinCode, user.id]);
+
+  const handleLeave = useCallback(async () => {
+    if (!room) return;
+    try {
+      await supabase
+        .from("watch_room_members")
+        .delete()
+        .eq("room_id", room.id)
+        .eq("user_id", user.id);
+
+      const { data: remaining } = await supabase
+        .from("watch_room_members")
+        .select("id")
+        .eq("room_id", room.id);
+
+      if (!remaining || remaining.length === 0) {
+        await supabase.from("watch_rooms").delete().eq("id", room.id);
+      }
+
+      setRoom(null);
+      setJoinCode("");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to leave the room.";
+      toast.error(msg);
+    }
+  }, [room, user.id]);
+
+  if (room) return <RoomView room={room} onLeave={handleLeave} setRoom={setRoom} />;
+
+  return (
+    <div className="space-y-6">
+      <header className="space-y-1">
+        <div className="flex items-center gap-2 text-primary">
+          <Tv className="h-5 w-5" />
+          <h1 className="font-serif text-2xl font-semibold">Watch Together</h1>
+        </div>
+        <p className="text-sm text-muted-foreground">Create a private room or join one with a code.</p>
+      </header>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <section
+        className="rounded-3xl border border-border/50 p-5"
+        style={{ background: "var(--gradient-primary)", color: "var(--primary-foreground)" }}
+      >
+        <h2 className="font-serif text-lg font-semibold">Create a room</h2>
+        <p className="mt-1 text-xs opacity-90">You'll get a shareable code to invite your partner.</p>
+        <Button
+          onClick={handleCreate}
+          disabled={busy}
+          className="mt-4 w-full rounded-full bg-background/95 text-foreground hover:bg-background"
+        >
+          Create Room
+        </Button>
+      </section>
+
+      <section
+        className="rounded-3xl border border-border/50 bg-card p-5"
+        style={{ boxShadow: "var(--shadow-card)" }}
+      >
+        <h2 className="font-serif text-lg font-semibold">Join a room</h2>
+        <p className="mt-1 text-xs text-muted-foreground">Enter the code your partner shared with you.</p>
+        <div className="mt-4 flex gap-2">
+          <Input
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+            placeholder="ABC123"
+            maxLength={8}
+            className="rounded-full text-center font-mono tracking-widest"
+          />
+          <Button onClick={handleJoin} disabled={busy || !joinCode.trim()} className="rounded-full">
+            Join
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- Room View ---------------- */
+
+function RoomView({
+  room,
+  onLeave,
+  setRoom,
+}: {
+  room: Room;
+  onLeave: () => void;
+  setRoom: (r: Room) => void;
+}) {
+  const { user } = Route.useRouteContext();
+  const [members, setMembers] = useState<Member[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [latestMessage, setLatestMessage] = useState<Message | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const overlayTimerRef = useRef<number | null>(null);
+
+  // Load members + messages
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [{ data: mem }, { data: msgs }] = await Promise.all([
+        supabase.from("watch_room_members").select("*").eq("room_id", room.id).order("joined_at"),
+        supabase.from("watch_messages").select("*").eq("room_id", room.id).order("created_at"),
+      ]);
+      if (cancelled) return;
+      if (mem) {
+        const ids = Array.from(new Set((mem as Member[]).map((m) => m.user_id)));
+        const { data: profs } = await supabase.from("profiles").select("id,display_name").in("id", ids);
+        const map = new Map((profs ?? []).map((p) => [p.id as string, p.display_name as string]));
+        setMembers((mem as Member[]).map((m) => ({ ...m, display_name: map.get(m.user_id) ?? "Partner" })));
+      }
+      if (msgs) setMessages(msgs as Message[]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [room.id]);
+
+  // Realtime updates
+  useEffect(() => {
+    const channel = supabase
+      .channel(`watch-room-${room.id}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "watch_rooms", filter: `id=eq.${room.id}` },
+        (payload) => setRoom(payload.new as Room),
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "watch_rooms", filter: `id=eq.${room.id}` },
+        () => {
+          setNotice("This room was closed by the creator.");
+          if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+          noticeTimerRef.current = window.setTimeout(() => onLeave(), 1500);
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "watch_room_members", filter: `room_id=eq.${room.id}` },
+        async () => {
+          const { data: mem } = await supabase
+            .from("watch_room_members")
+            .select("*")
+            .eq("room_id", room.id)
+            .order("joined_at");
+          if (!mem) return;
+          const ids = Array.from(new Set((mem as Member[]).map((m) => m.user_id)));
+          const { data: profs } = await supabase.from("profiles").select("id,display_name").in("id", ids);
+          const map = new Map((profs ?? []).map((p) => [p.id as string, p.display_name as string]));
+          setMembers((mem as Member[]).map((m) => ({ ...m, display_name: map.get(m.user_id) ?? "Partner" })));
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "watch_messages", filter: `room_id=eq.${room.id}` },
+        (payload) => {
+          const incoming = payload.new as Message;
+          setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          // Pop up floating overlay on top of the video
+          setLatestMessage(incoming);
+          if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
+          overlayTimerRef.current = window.setTimeout(() => setLatestMessage(null), 5000);
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "watch_messages" },
+        (payload) => {
+          const removed = payload.old as { id?: string };
+          if (!removed?.id) return;
+          setMessages((prev) => prev.filter((m) => m.id !== removed.id));
+        },
+      )
+      .subscribe();
+
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
+      supabase.removeChannel(channel);
+    };
+  }, [room.id, onLeave, setRoom]);
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCopied(true);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Could not copy code");
+    }
+  };
+
+  const shareCode = async () => {
+    const text = `Join my Watch Together room with code: ${room.code}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Watch Together", text });
+      } catch {
+        /* user cancelled */
+      }
+    } else {
+      await navigator.clipboard.writeText(text);
+      toast.success("Invite copied to clipboard");
+    }
+  };
+
+  const nameMap = useMemo(() => {
+    const m = new Map<string, string>();
+    members.forEach((mem) => mem.display_name && m.set(mem.user_id, mem.display_name));
+    return m;
+  }, [members]);
+
+  return (
+    <div className="space-y-4">
+      {notice && (
+        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {notice}
+        </div>
+      )}
+
+      {/* Room Header */}
+      <div className="rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Room code</div>
+            <div className="font-mono text-2xl font-semibold tracking-widest text-primary">{room.code}</div>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={copyCode} className="rounded-full">
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            </Button>
+            <Button variant="outline" size="sm" onClick={shareCode} className="rounded-full">
+              Share
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="rounded-full text-destructive hover:text-destructive"
+                  aria-label="Leave room"
+                >
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Leave Room?</AlertDialogTitle>
+                  <AlertDialogDescription>You will disconnect from the room.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={onLeave}>Leave</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        </div>
+        <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+          <Users className="h-3.5 w-3.5" />
+          <span>{members.length} online</span>
+          <span>·</span>
+          <span>{members.map((m) => m.display_name).join(", ")}</span>
+        </div>
+      </div>
+
+      {/* Pinned / Sticky Video with Live Floating Chat Overlay */}
+      <div className="sticky top-2 z-20">
+        <VideoPanel
+          room={room}
+          latestMessage={latestMessage}
+          senderName={latestMessage ? nameMap.get(latestMessage.sender_id) ?? "Partner" : ""}
+          isCurrentUser={latestMessage?.sender_id === user.id}
+        />
+      </div>
+
+      <VoicePanel roomId={room.id} userId={user.id} />
+
+      <ChatPanel
+        roomId={room.id}
+        userId={user.id}
+        messages={messages}
+        members={members}
+        setMessages={setMessages}
+        onNewMessageSent={(msg) => {
+          setLatestMessage(msg);
+          if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
+          overlayTimerRef.current = window.setTimeout(() => setLatestMessage(null), 5000);
+        }}
+      />
+    </div>
+  );
+}
+
+/* ---------------- Video Panel with Sync & Drive ---------------- */
+
+function VideoPanel({
+  room,
+  latestMessage,
+  senderName,
+  isCurrentUser,
+}: {
+  room: Room;
+  latestMessage: Message | null;
+  senderName: string;
+  isCurrentUser: boolean;
+}) {
+  const [urlInput, setUrlInput] = useState(room.video_url ?? "");
+  const [driveInput, setDriveInput] = useState("");
+  const [driveDialogOpen, setDriveDialogOpen] = useState(false);
+  const applyingRemoteRef = useRef(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayer | null>(null);
+
+  useEffect(() => {
+    setUrlInput(room.video_url ?? "");
+  }, [room.video_url]);
+
+  const ytId = useMemo(() => (room.video_url ? parseYouTubeId(room.video_url) : null), [room.video_url]);
+  const driveId = useMemo(
+    () => (room.video_url && !ytId ? parseDriveFileId(room.video_url) : null),
+    [room.video_url, ytId],
+  );
+
+  const updateState = useCallback(
+    async (patch: Partial<Pick<Room, "is_playing" | "position_seconds" | "video_url">>) => {
+      await supabase
+        .from("watch_rooms")
+        .update({ ...patch, last_sync_at: new Date().toISOString() })
+        .eq("id", room.id);
+    },
+    [room.id],
+  );
+
+  // HTML5 video sync
+  useEffect(() => {
+    if (ytId || driveId) return;
+    const v = videoRef.current;
+    if (!v) return;
+    applyingRemoteRef.current = true;
+    try {
+      if (Math.abs(v.currentTime - room.position_seconds) > 1.5) {
+        v.currentTime = room.position_seconds;
+      }
+      if (room.is_playing && v.paused) v.play().catch(() => {});
+      if (!room.is_playing && !v.paused) v.pause();
+    } finally {
+      setTimeout(() => (applyingRemoteRef.current = false), 150);
+    }
+  }, [room.is_playing, room.position_seconds, ytId, driveId]);
+
+  const setUrl = async () => {
+    const url = urlInput.trim();
+    if (!url) return;
+    await updateState({ video_url: url, position_seconds: 0, is_playing: false });
+    toast.success("Loaded video");
+  };
+
+  const handleDriveLoad = async () => {
+    const input = driveInput.trim();
+    if (!input) return;
+    const extracted = parseDriveFileId(input) ?? input;
+    const fullUrl = `https://drive.google.com/file/d/${extracted}/preview`;
+    await updateState({ video_url: fullUrl, position_seconds: 0, is_playing: false });
+    setDriveDialogOpen(false);
+    setDriveInput("");
+    toast.success("Loaded Google Drive video");
+  };
+
+  const onPlay = () => {
+    if (applyingRemoteRef.current) return;
+    const v = videoRef.current;
+    updateState({ is_playing: true, position_seconds: v?.currentTime ?? 0 });
+  };
+
+  const onPause = () => {
+    if (applyingRemoteRef.current) return;
+    const v = videoRef.current;
+    updateState({ is_playing: false, position_seconds: v?.currentTime ?? 0 });
+  };
+
+  const onSeeked = () => {
+    if (applyingRemoteRef.current) return;
+    const v = videoRef.current;
+    updateState({ position_seconds: v?.currentTime ?? 0 });
+  };
+
+  // YouTube controls with accurate time sampling
+  const togglePlayYt = () => {
+    const p = ytPlayerRef.current;
+    const current = p ? Math.floor(p.getCurrentTime() || 0) : room.position_seconds;
+    updateState({ is_playing: !room.is_playing, position_seconds: current });
+  };
+
+  const seekBackYt = () => {
+    const p = ytPlayerRef.current;
+    const current = p ? p.getCurrentTime() : room.position_seconds;
+    const next = Math.max(0, current - 10);
+    p?.seekTo(next, true);
+    updateState({ position_seconds: next });
+  };
+
+  const seekFwdYt = () => {
+    const p = ytPlayerRef.current;
+    const current = p ? p.getCurrentTime() : room.position_seconds;
+    const next = current + 10;
+    p?.seekTo(next, true);
+    updateState({ position_seconds: next });
+  };
+
+  return (
+    <div
+      className="relative rounded-3xl border border-border/50 bg-card/95 p-4 backdrop-blur-xl transition-all"
+      style={{ boxShadow: "var(--shadow-card)" }}
+    >
+      {/* Source input bar with Drive button * 
