@@ -596,15 +596,24 @@ function VideoPanel({
     updateState({ position_seconds: next });
   };
 
-  return (
-    <div
-      className="relative rounded-3xl border border-border/50 bg-card/95 p-4 backdrop-blur-xl transition-all"
-      style={{ boxShadow: "var(--shadow-card)" }}
-    >
-      {/* Source input bar with Drive button */}
-    >
-      {/* Source input bar with Drive button */}
-      <div className="mb-3 flex flex-wrap gap-2">
+    return (
+    <div
+      className="relative rounded-3xl border border-border/50 bg-card/95 p-4 backdrop-blur-xl transition-all"
+      style={{ boxShadow: "var(--shadow-card)" }}
+    >
+      {/* Source input bar with Drive button */}
+      <div className="mb-3 flex flex-wrap gap-2">
+        <div className="flex min-w-[200px] flex-1 gap-2">
+          <Input
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="Paste YouTube, Drive or .mp4 link"
+            className="rounded-full text-xs sm:text-sm"
+          />
+          <Button onClick={setUrl} size="sm" className="shrink-0 rounded-full">
+            <Link2 className="mr-1 h-3.5 w-3.5" /> Load
+          </Button>
+        </div>
         <div className="flex min-w-[200px] flex-1 gap-2">
           <Input
             value={urlInput}
