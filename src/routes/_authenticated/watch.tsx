@@ -1173,3 +1173,251 @@ function ChatPanel({
 
       recorder.onstop = () => {
         strea
+m.getTracks().forEach((t) => t.stop());
+        if (timerRef.current) window.clearInterval(timerRef.current);
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        setRecording(false);
+
+        if (blob.size < 300) {
+          toast.error("Recording was too short");
+          return;
+        }
+
+        // Create preview URL for instant playback before sending
+        const url = URL.createObjectURL(blob);
+        setPreview({ blob, seconds: recordSeconds || 1, url });
+      };
+
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+
+      timerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      toast.error("Microphone unavailable or blocked");
+    }
+  };
+
+  const stopRecording = () => {
+    recorderRef.current?.stop();
+  };
+
+  const discardPreview = () => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+    }
+    setPreviewPlaying(false);
+    if (preview) {
+      URL.revokeObjectURL(preview.url);
+      setPreview(null);
+    }
+    toast.info("Recording discarded");
+  };
+
+  const togglePlayPreview = () => {
+    if (!preview) return;
+    if (!previewAudioRef.current) {
+      const audio = new Audio(preview.url);
+      audio.onended = () => setPreviewPlaying(false);
+      previewAudioRef.current = audio;
+    }
+    const audio = previewAudioRef.current;
+    if (previewPlaying) {
+      audio.pause();
+      setPreviewPlaying(false);
+    } else {
+      audio.play().then(() => setPreviewPlaying(true)).catch(() => setPreviewPlaying(false));
+    }
+  };
+
+  const sendVoice = async () => {
+    if (!preview) return;
+    setUploading(true);
+    const path = `${userId}/${crypto.randomUUID()}.webm`;
+    const { error: upErr } = await supabase.storage
+      .from("voice-notes")
+      .upload(path, preview.blob, { contentType: preview.blob.type });
+
+    if (upErr) {
+      setUploading(false);
+      toast.error("Couldn't send voice note", { description: upErr.message });
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("watch_messages")
+      .insert({
+        room_id: roomId,
+        sender_id: userId,
+        message: `Voice note · ${preview.seconds}s`,
+        kind: "voice",
+        audio_path: path,
+        duration_seconds: preview.seconds,
+      })
+      .select()
+      .single();
+
+    setUploading(false);
+    if (error || !data) {
+      toast.error("Couldn't save voice note");
+      return;
+    }
+
+    const msg = data as Message;
+    setMessages((cur) => (cur.some((item) => item.id === msg.id) ? cur : [...cur, msg]));
+    onNewMessageSent(msg);
+    discardPreview();
+    toast.success("Voice note sent");
+  };
+
+  const removeMessage = async (m: Message) => {
+    setMessages((cur) => cur.filter((message) => message.id !== m.id));
+    await supabase.from("watch_messages").delete().eq("id", m.id).eq("sender_id", userId);
+    if (m.audio_path) {
+      void supabase.storage.from("voice-notes").remove([m.audio_path]);
+    }
+  };
+
+  return (
+    <div className="rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
+      <div className="mb-2 text-sm font-medium">Live Chat</div>
+
+      {/* Messages Scroll Area */}
+      <div ref={scrollRef} className="mb-3 max-h-56 space-y-2 overflow-y-auto pr-1">
+        {messages.length === 0 && (
+          <div className="py-6 text-center text-xs text-muted-foreground">
+            No messages yet. Send a message or record a voice note!
+          </div>
+        )}
+        {messages.map((m) => {
+          const mine = m.sender_id === userId;
+          const isVoice = m.kind === "voice";
+          return (
+            <div key={m.id} className={`group flex items-center gap-1 ${mine ? "justify-end" : "justify-start"}`}>
+              {mine && (
+                <ConfirmDialog
+                  title={isVoice ? "Delete this voice note?" : "Delete this message?"}
+                  description="It will disappear for both of you right away."
+                  onConfirm={() => removeMessage(m)}
+                  trigger={
+                    <button
+                      aria-label="Delete message"
+                      className="press-pop rounded-full p-1.5 text-muted-foreground opacity-100 transition hover:bg-destructive/10 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  }
+                />
+              )}
+              <div
+                className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${mine ? "text-primary-foreground" : "bg-muted"}`}
+                style={mine ? { background: "var(--gradient-primary)" } : undefined}
+              >
+                {!mine && (
+                  <div className="text-[10px] font-semibold opacity-80">{nameMap.get(m.sender_id) ?? "Partner"}</div>
+                )}
+                {isVoice && audioUrls[m.id] ? (
+                  <div className="mt-1 flex items-center gap-2">
+                    <audio controls src={audioUrls[m.id]} className="h-8 w-52 max-w-full" />
+                  </div>
+                ) : (
+                  <div className="whitespace-pre-wrap break-words">{m.message}</div>
+                )}
+                <div className={`mt-0.5 text-[10px] ${mine ? "opacity-80" : "text-muted-foreground"}`}>
+                  {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Voice Recording Preview & Discard UI */}
+      {preview && (
+        <div className="animate-fade-up mb-3 flex items-center gap-2.5 rounded-2xl border border-primary/40 bg-primary/10 p-2.5 shadow-sm">
+          <Button
+            size="icon"
+            onClick={togglePlayPreview}
+            className="h-8 w-8 shrink-0 rounded-full"
+            aria-label={previewPlaying ? "Pause preview" : "Play preview"}
+          >
+            {previewPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          </Button>
+
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium">Voice note preview</div>
+            <div className="text-[10px] text-muted-foreground">{preview.seconds} seconds recorded</div>
+          </div>
+
+          <Button
+            onClick={discardPreview}
+            size="sm"
+            variant="ghost"
+            disabled={uploading}
+            className="h-8 rounded-full px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 className="mr-1 h-3.5 w-3.5" /> Discard
+          </Button>
+
+          <Button
+            onClick={sendVoice}
+            size="sm"
+            disabled={uploading}
+            className="btn-romantic h-8 rounded-full px-3 text-xs"
+          >
+            <Send className="mr-1 h-3.5 w-3.5" /> Send
+          </Button>
+        </div>
+      )}
+
+      {/* Recording Status Bar */}
+      {recording && (
+        <div className="animate-fade-up mb-3 flex items-center justify-between rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-2 text-xs text-destructive">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 animate-ping rounded-full bg-destructive" />
+            <span className="font-medium">Recording voice note...</span>
+          </div>
+          <span className="font-mono">{recordSeconds}s</span>
+        </div>
+      )}
+
+      {/* Input Bar */}
+      <div className="flex gap-2">
+        <Input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          placeholder="Type a message while watching…"
+          className="rounded-full"
+          disabled={recording}
+        />
+        <Button
+          onClick={recording ? stopRecording : startRecording}
+          size="icon"
+          variant={recording ? "destructive" : "secondary"}
+          className="press-pop shrink-0 rounded-full"
+          disabled={uploading}
+          aria-label={recording ? "Stop recording" : "Record voice note"}
+        >
+          {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+        </Button>
+        <Button
+          onClick={send}
+          size="icon"
+          disabled={!text.trim() || uploading}
+          className="btn-romantic press-pop shrink-0 rounded-full"
+          aria-label="Send message"
+        >
+          <Send className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+  }
