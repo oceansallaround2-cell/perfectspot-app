@@ -1,4 +1,3 @@
-
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -602,4 +601,311 @@ function VideoPanel({
       className="relative rounded-3xl border border-border/50 bg-card/95 p-4 backdrop-blur-xl transition-all"
       style={{ boxShadow: "var(--shadow-card)" }}
     >
-      {/* Source input bar with Drive button * 
+      {/* Source input bar with Drive button */}
+    >
+      {/* Source input bar with Drive button */}
+      <div className="mb-3 flex flex-wrap gap-2">
+        <div className="flex min-w-[200px] flex-1 gap-2">
+          <Input
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="Paste YouTube, Drive or .mp4 link"
+            className="rounded-full text-xs sm:text-sm"
+          />
+          <Button onClick={setUrl} size="sm" className="shrink-0 rounded-full">
+            <Link2 className="mr-1 h-3.5 w-3.5" /> Load
+          </Button>
+        </div>
+
+        {/* Google Drive Option */}
+        <Dialog open={driveDialogOpen} onOpenChange={setDriveDialogOpen}>
+          <DialogTrigger asChild>
+            <Button variant="outline" size="sm" className="rounded-full border-primary/40 text-primary">
+              <HardDrive className="mr-1.5 h-3.5 w-3.5 text-primary" /> Google Drive
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md rounded-3xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 font-serif text-lg">
+                <HardDrive className="h-5 w-5 text-primary" /> Watch from Google Drive
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Paste any shared Google Drive video link to watch it together in sync.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3 py-2">
+              <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3 text-xs leading-relaxed text-muted-foreground">
+                <p className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Info className="h-4 w-4 text-primary" /> How to share from Drive:
+                </p>
+                <ol className="mt-1.5 list-inside list-decimal space-y-1">
+                  <li>Right click your video in Google Drive → <b>Share</b>.</li>
+                  <li>Set General access to <b>"Anyone with the link can view"</b>.</li>
+                  <li>Click <b>Copy link</b> and paste it below.</li>
+                </ol>
+              </div>
+
+              <Input
+                value={driveInput}
+                onChange={(e) => setDriveInput(e.target.value)}
+                placeholder="https://drive.google.com/file/d/.../view"
+                className="rounded-full text-xs"
+              />
+
+              <Button onClick={handleDriveLoad} className="w-full rounded-full">
+                Load Drive Video
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Video Container */}
+      <div className="relative aspect-video overflow-hidden rounded-2xl bg-black shadow-inner">
+        {!room.video_url ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
+            <Tv className="h-8 w-8 opacity-40 text-primary" />
+            <span>Paste a YouTube link or tap <b>Google Drive</b> to start watching together.</span>
+          </div>
+        ) : ytId ? (
+          <YouTubePlayer
+            videoId={ytId}
+            isPlaying={room.is_playing}
+            position={room.position_seconds}
+            onPlayerReady={(player) => {
+              ytPlayerRef.current = player;
+            }}
+            onStateSync={(isPlaying, pos) => {
+              updateState({ is_playing: isPlaying, position_seconds: Math.floor(pos) });
+            }}
+          />
+        ) : driveId ? (
+          <iframe
+            src={drivePreviewUrl(driveId)}
+            title="Shared Google Drive Video"
+            allow="autoplay; fullscreen"
+            allowFullScreen
+            className="h-full w-full border-0"
+          />
+        ) : (
+          <video
+            ref={videoRef}
+            src={room.video_url}
+            controls
+            preload="metadata"
+            playsInline
+            className="h-full w-full"
+            onPlay={onPlay}
+            onPause={onPause}
+            onSeeked={onSeeked}
+          />
+        )}
+
+        {/* Live Floating Chat Overlay right on top of video */}
+        {latestMessage && (
+          <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-30 flex justify-center">
+            <div
+              className="animate-fade-up flex max-w-[90%] items-center gap-2 rounded-full border border-white/20 px-3.5 py-1.5 shadow-xl backdrop-blur-md"
+              style={{
+                background: isCurrentUser
+                  ? "color-mix(in oklab, var(--primary) 85%, transparent)"
+                  : "rgba(23, 19, 33, 0.85)",
+                color: "#ffffff",
+              }}
+            >
+              <MessageCircle className="h-3 w-3 shrink-0 opacity-70" />
+              <span className="text-[10px] font-semibold opacity-90">{senderName}:</span>
+              <span className="truncate text-xs">
+                {latestMessage.kind === "voice" ? "🎤 Sent a voice note" : latestMessage.message}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Synchronized YouTube Controls Bar */}
+      {ytId && (
+        <div className="mt-3 flex items-center justify-center gap-2">
+          <Button variant="outline" size="sm" onClick={seekBackYt} className="h-8 rounded-full px-3 text-xs">
+            -10s
+          </Button>
+          <Button size="sm" onClick={togglePlayYt} className="h-8 rounded-full px-4">
+            {room.is_playing ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}
+            {room.is_playing ? "Pause" : "Play Together"}
+          </Button>
+          <Button variant="outline" size="sm" onClick={seekFwdYt} className="h-8 rounded-full px-3 text-xs">
+            +10s
+          </Button>
+          <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">
+            {formatTime(room.position_seconds)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Enhanced YouTube API Player ---------------- */
+
+let ytApiPromise: Promise<void> | null = null;
+function loadYouTubeAPI(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  const w = window as unknown as { YT?: { Player: unknown }; onYouTubeIframeAPIReady?: () => void };
+  if (w.YT && w.YT.Player) return Promise.resolve();
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve) => {
+    const tag = document.createElement("script");
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+    w.onYouTubeIframeAPIReady = () => resolve();
+  });
+  return ytApiPromise;
+}
+
+interface YTPlayer {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (s: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getPlayerState: () => number;
+  destroy: () => void;
+}
+
+function YouTubePlayer({
+  videoId,
+  isPlaying,
+  position,
+  onPlayerReady,
+  onStateSync,
+}: {
+  videoId: string;
+  isPlaying: boolean;
+  position: number;
+  onPlayerReady: (player: YTPlayer) => void;
+  onStateSync: (isPlaying: boolean, pos: number) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<YTPlayer | null>(null);
+  const isSyncingFromRemoteRef = useRef(false);
+
+  useEffect(() => {
+    let mounted = true;
+    loadYouTubeAPI().then(() => {
+      if (!mounted || !containerRef.current) return;
+      const YT = (window as unknown as {
+        YT: {
+          Player: new (
+            el: HTMLElement,
+            opts: {
+              videoId: string;
+              playerVars: Record<string, unknown>;
+              events: Record<string, (ev: unknown) => void>;
+            },
+          ) => YTPlayer;
+        };
+      }).YT;
+
+      playerRef.current = new YT.Player(containerRef.current, {
+        videoId,
+        playerVars: { autoplay: 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1 },
+        events: {
+          onReady: () => {
+            if (!mounted || !playerRef.current) return;
+            onPlayerReady(playerRef.current);
+            if (position > 0) playerRef.current.seekTo(position, true);
+            if (isPlaying) playerRef.current.playVideo();
+          },
+          onStateChange: (event: unknown) => {
+            if (isSyncingFromRemoteRef.current) return;
+            const data = (event as { data: number })?.data;
+            if (!playerRef.current) return;
+            const curTime = playerRef.current.getCurrentTime();
+            // 1 = PLAYING, 2 = PAUSED
+            if (data === 1) {
+              onStateSync(true, curTime);
+            } else if (data === 2) {
+              onStateSync(false, curTime);
+            }
+          },
+        },
+      });
+    });
+
+    return () => {
+      mounted = false;
+      try {
+        playerRef.current?.destroy();
+      } catch {
+        /* noop */
+      }
+      playerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoId]);
+
+  // Synchronize remote state updates without loopbacks
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p) return;
+    isSyncingFromRemoteRef.current = true;
+    try {
+      const cur = p.getCurrentTime();
+      // Only seek if time difference is significant (> 2.5s) to prevent stutter
+      if (Math.abs(cur - position) > 2.5) {
+        p.seekTo(position, true);
+      }
+      if (isPlaying) {
+        p.playVideo();
+      } else {
+        p.pauseVideo();
+      }
+    } catch {
+      /* noop */
+    } finally {
+      setTimeout(() => {
+        isSyncingFromRemoteRef.current = false;
+      }, 350);
+    }
+  }, [isPlaying, position]);
+
+  return <div ref={containerRef} className="h-full w-full" />;
+}
+
+/* ---------------- WebRTC Voice Chat ---------------- */
+
+const ICE_SERVERS: RTCIceServer[] = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+];
+
+function VoicePanel({ roomId, userId }: { roomId: string; userId: string }) {
+  const [on, setOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [peerCount, setPeerCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  const streamRef = useRef<MediaStream | null>(null);
+  const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const audiosRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const audioContainerRef = useRef<HTMLDivElement | null>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+
+  const send = useCallback((payload: unknown) => {
+    channelRef.current?.send({ type: "broadcast", event: "signal", payload });
+  }, []);
+
+  const cleanupPeer = useCallback((remoteId: string) => {
+    const pc = peersRef.current.get(remoteId);
+    if (pc) {
+      try {
+        pc.close();
+      } catch {
+        /* noop */
+      }
+      peersRef.current.delete(remoteId);
+    }
+    const a = audiosRef.current.get(remoteId);
+    if (a) {
+      a.srcObject = null;
+      a.remove();
