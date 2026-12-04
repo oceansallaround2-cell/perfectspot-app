@@ -862,31 +862,34 @@ function YouTubePlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId]);
 
-  // Synchronize remote state updates without loopbacks
-  useEffect(() => {
-    const p = playerRef.current;
-    if (!p) return;
-    isSyncingFromRemoteRef.current = true;
-    try {
-      const cur = p.getCurrentTime();
-      // Only seek if time difference is significant (> 2.5s) to prevent stutter
-      if (Math.abs(cur - position) > 2.5) {
-        p.seekTo(position, true);
-      }
-      if (isPlaying) {
-        p.playVideo();
-      } else {
-        p.pauseVideo();
-      }
-    } catch {
-      /* noop */
-    } finally {
-      setTimeout(() => {
-        isSyncingFromRemoteRef.current = false;
-      }, 350);
-    }
-  }, [isPlaying, position]);
-
+  // Synchronize remote state updates without loopbacks & catch up slower partner
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p) return;
+    isSyncingFromRemoteRef.current = true;
+    try {
+      const cur = p.getCurrentTime() || 0;
+      // If position is ahead (slower partner lagged or someone scrubbed), sync smoothly
+      if (Math.abs(cur - position) > 2.0 && position > 0) {
+        p.seekTo(position, true);
+      }
+      if (isPlaying) {
+        p.playVideo();
+      } else {
+        p.pauseVideo();
+        if (position > 0 && Math.abs(cur - position) > 1.0) {
+          p.seekTo(position, true);
+        }
+      }
+    } catch {
+      /* noop */
+    } finally {
+      setTimeout(() => {
+        isSyncingFromRemoteRef.current = false;
+      }, 400);
+    }
+  }, [isPlaying, position]);
+    
   return <div ref={containerRef} className="h-full w-full" />;
 }
 
