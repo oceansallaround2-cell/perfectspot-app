@@ -804,31 +804,40 @@ function YouTubePlayer({
         };
       }).YT;
 
-      playerRef.current = new YT.Player(containerRef.current, {
-        videoId,
-        playerVars: { autoplay: 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1 },
-        events: {
-          onReady: () => {
-            if (!mounted || !playerRef.current) return;
-            onPlayerReady(playerRef.current);
-            if (position > 0) playerRef.current.seekTo(position, true);
-            if (isPlaying) playerRef.current.playVideo();
-          },
-          onStateChange: (event: unknown) => {
-            if (isSyncingFromRemoteRef.current) return;
-            const data = (event as { data: number })?.data;
-            if (!playerRef.current) return;
-            const curTime = playerRef.current.getCurrentTime();
-            // 1 = PLAYING, 2 = PAUSED
-            if (data === 1) {
-              onStateSync(true, curTime);
-            } else if (data === 2) {
-              onStateSync(false, curTime);
-            }
-          },
-        },
-      });
-    });
+            playerRef.current = new YT.Player(containerRef.current, {
+        videoId,
+        playerVars: {
+          autoplay: 0,
+          controls: 0, // Disables YouTube's intrusive gear & settings overlay on mobile touch
+          disablekb: 1,
+          fs: 0,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+        },
+        events: {
+          onReady: () => {
+            if (!mounted || !playerRef.current) return;
+            onPlayerReady(playerRef.current);
+            if (position > 0) playerRef.current.seekTo(position, true);
+            if (isPlaying) playerRef.current.playVideo();
+          },
+          onStateChange: (event: unknown) => {
+            if (isSyncingFromRemoteRef.current) return;
+            const data = (event as { data: number })?.data;
+            if (!playerRef.current) return;
+            const curTime = playerRef.current.getCurrentTime();
+            // Protect against 0:00 bug: ignore 0 if video was already further ahead
+            const safeTime = curTime > 0 ? curTime : position;
+            // 1 = PLAYING, 2 = PAUSED
+            if (data === 1) {
+              onStateSync(true, safeTime);
+            } else if (data === 2) {
+              onStateSync(false, safeTime);
+            }
+          },
+        },
+      });
 
     return () => {
       mounted = false;
