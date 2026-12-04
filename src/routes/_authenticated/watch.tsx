@@ -398,9 +398,10 @@ function RoomView({
     return m;
   }, [members]);
 
-  return (
-    <div className="space-y-4">
-      {notice && (
+    return (
+    <div className="space-y-4 pb-32">
+      {notice && (
+      
         <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {notice}
         </div>
