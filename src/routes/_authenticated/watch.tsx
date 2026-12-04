@@ -843,15 +843,16 @@ function YouTubePlayer({
             // 1 = PLAYING, 2 = PAUSED
             if (data === 1) {
               onStateSync(true, safeTime);
-            } else if (data === 2) {
+                        } else if (data === 2) {
               onStateSync(false, safeTime);
             }
           },
         },
       });
+    });
 
-    return () => {
-      mounted = false;
+    return () => {
+      mounted = false;
       try {
         playerRef.current?.destroy();
       } catch {
