@@ -689,27 +689,19 @@ function VideoPanel({
               updateState({ is_playing: isPlaying, position_seconds: Math.floor(pos) });
             }}
           />
-        ) : driveId ? (
-          <iframe
-            src={drivePreviewUrl(driveId)}
-            title="Shared Google Drive Video"
-            allow="autoplay; fullscreen"
-            allowFullScreen
-            className="h-full w-full border-0"
-          />
-        ) : (
-          <video
-            ref={videoRef}
-            src={room.video_url}
-            controls
-            preload="metadata"
-            playsInline
-            className="h-full w-full"
-            onPlay={onPlay}
-            onPause={onPause}
-            onSeeked={onSeeked}
-          />
-        )}
+                ) : (
+          <video
+            ref={videoRef}
+            src={driveId ? driveStreamUrl(driveId) : room.video_url}
+            controls
+            preload="metadata"
+            playsInline
+            className="h-full w-full object-contain"
+            onPlay={onPlay}
+            onPause={onPause}
+            onSeeked={onSeeked}
+          />
+        )}
 
         {/* Live Floating Chat Overlay right on top of video */}
         {latestMessage && (
