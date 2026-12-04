@@ -1062,16 +1062,25 @@ function VoicePanel({ roomId, userId }: { roomId: string; userId: string }) {
 
   useEffect(() => () => stopVoice(), [stopVoice]);
 
-    return (
+      const statusText = on
+    ? muted
+      ? "Muted"
+      : peerCount > 0
+        ? `Live (${peerCount + 1})`
+        : "Live"
+    : "Off";
+
+  return (
     <div className="rounded-2xl border border-border/40 bg-card/80 px-3.5 py-2 backdrop-blur-md" style={{ boxShadow: "var(--shadow-card)" }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Radio className={`h-3.5 w-3.5 ${on ? "text-green-500 animate-pulse" : "text-muted-foreground"}`} />
+          <Mic className={`h-3.5 w-3.5 ${on ? "text-green-500 animate-pulse" : "text-muted-foreground"}`} />
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium">Voice call</span>
             <span className="text-[11px] text-muted-foreground">· {statusText}</span>
           </div>
         </div>
+        
         
         <div className="flex gap-2">
           {on && (
