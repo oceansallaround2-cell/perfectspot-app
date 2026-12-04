@@ -1180,11 +1180,11 @@ function ChatPanel({
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
 
-      recorder.onstop = () => {
-        strea
-m.getTracks().forEach((t) => t.stop());
-        if (timerRef.current) window.clearInterval(timerRef.current);
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+            recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (timerRef.current) window.clearInterval(timerRef.current);
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+                
         setRecording(false);
 
         if (blob.size < 300) {
