@@ -1354,11 +1354,14 @@ function ChatPanel({
                 </div>
               </div>
             </div>
-          );
-        })}
-      </div>
+                    );
+        })}
+        {/* Invisible anchor that keeps newest messages automatically visible */}
+        <div ref={messagesEndRef} />
+      </div>
 
-      {/* Voice Recording Preview & Discard UI */}
+      {/* Voice Recording Preview & Discard UI */}
+      
       {preview && (
         <div className="animate-fade-up mb-3 flex items-center gap-2.5 rounded-2xl border border-primary/40 bg-primary/10 p-2.5 shadow-sm">
           <Button
