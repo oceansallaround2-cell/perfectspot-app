@@ -573,12 +573,23 @@ function VideoPanel({
     updateState({ position_seconds: v?.currentTime ?? 0 });
   };
 
-  // YouTube controls with accurate time sampling
-  const togglePlayYt = () => {
-    const p = ytPlayerRef.current;
-    const current = p ? Math.floor(p.getCurrentTime() || 0) : room.position_seconds;
-    updateState({ is_playing: !room.is_playing, position_seconds: current });
-  };
+   // YouTube controls with protected position sampling (never resets to 0)
+  const togglePlayYt = () => {
+    const p = ytPlayerRef.current;
+    let current = room.position_seconds;
+    if (p) {
+      try {
+        const t = p.getCurrentTime();
+        if (typeof t === "number" && !isNaN(t) && t > 0) {
+          current = Math.floor(t);
+        }
+      } catch {
+        /* fallback to current room position */
+      }
+    }
+    updateState({ is_playing: !room.is_playing, position_seconds: current });
+  };
+          
 
   const seekBackYt = () => {
     const p = ytPlayerRef.current;
