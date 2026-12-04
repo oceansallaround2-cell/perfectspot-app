@@ -1151,10 +1151,13 @@ function ChatPanel({
     };
   }, [preview]);
 
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages.length]);
+    const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  // Auto-scroll to newest message immediately when any message arrives or is sent
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+  
   const nameMap = useMemo(() => {
     const m = new Map<string, string>();
     members.forEach((mem) => mem.display_name && m.set(mem.user_id, mem.display_name));
