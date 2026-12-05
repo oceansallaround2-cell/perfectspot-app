@@ -1189,45 +1189,48 @@ function ChatPanel({
     onNewMessageSent(msg);
   };
 
-  const startRecording = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-      setRecordSeconds(0);
+    const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      setRecordSeconds(0);
+      let elapsedSeconds = 0;
 
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
 
-            recorder.onstop = () => {
+      recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         if (timerRef.current) window.clearInterval(timerRef.current);
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-                
-        setRecording(false);
+        
+        setRecording(false);
 
-        if (blob.size < 300) {
-          toast.error("Recording was too short");
-          return;
-        }
+        if (blob.size < 100) {
+          toast.error("Recording was too short");
+          return;
+        }
 
-        // Create preview URL for instant playback before sending
-        const url = URL.createObjectURL(blob);
-        setPreview({ blob, seconds: recordSeconds || 1, url });
-      };
+        // Create preview URL for instant playback before sending
+        const url = URL.createObjectURL(blob);
+        setPreview({ blob, seconds: elapsedSeconds || 1, url });
+      };
 
-      recorderRef.current = recorder;
-      recorder.start();
-      setRecording(true);
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
 
-      timerRef.current = window.setInterval(() => {
-        setRecordSeconds((s) => s + 1);
-      }, 1000);
-    } catch {
-      toast.error("Microphone unavailable or blocked");
-    }
-  };
+      timerRef.current = window.setInterval(() => {
+        elapsedSeconds += 1;
+        setRecordSeconds(elapsedSeconds);
+      }, 1000);
+    } catch {
+      toast.error("Microphone unavailable or blocked");
+    }
+  };
+  
 
   const stopRecording = () => {
     recorderRef.current?.stop();
