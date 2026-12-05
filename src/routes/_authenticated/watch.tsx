@@ -1309,12 +1309,13 @@ function ChatPanel({
     }
   };
 
-  return (
-    <div className="rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
-      <div className="mb-2 text-sm font-medium">Live Chat</div>
+    return (
+    <div className="watch-chat-panel rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
+      <div className="mb-2 text-sm font-medium">Live Chat</div>
 
-      {/* Messages Scroll Area */}
-      <div ref={scrollRef} className="mb-3 max-h-56 space-y-2 overflow-y-auto pr-1">
+      {/* Messages Scroll Area */}
+      <div ref={scrollRef} className="watch-chat-messages mb-3 max-h-56 space-y-2 overflow-y-auto pr-1">
+        
         {messages.length === 0 && (
           <div className="py-6 text-center text-xs text-muted-foreground">
             No messages yet. Send a message or record a voice note!
