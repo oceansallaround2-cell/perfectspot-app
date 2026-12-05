@@ -1416,21 +1416,23 @@ function ChatPanel({
         </div>
       )}
 
-      {/* Input Bar */}
-      <div className="flex gap-2">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          placeholder="Type a message while watching…"
-          className="rounded-full"
-          disabled={recording}
-        />
+           {/* Input Bar */}
+      <div className="flex gap-2">
+        <Input
+          data-watch-chat-input="true"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          placeholder="Type a message while watching…"
+          className="rounded-full"
+          disabled={recording}
+        />
+        
         <Button
           onClick={recording ? stopRecording : startRecording}
           size="icon"
