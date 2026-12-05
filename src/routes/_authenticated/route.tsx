@@ -64,7 +64,48 @@ function AuthedLayout() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [watchKeyboardOpen, setWatchKeyboardOpen] = useState(false);
   useGlobalRipple();
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    let frame = 0;
+
+    const syncKeyboardLayout = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const chatInputFocused =
+          active instanceof HTMLElement && active.dataset.watchChatInput === "true";
+        const focusInsideChat =
+          active instanceof HTMLElement && active.closest(".watch-chat-panel") !== null;
+        const viewportKeyboardOpen =
+          viewport !== null && window.innerHeight - viewport.height > 120;
+        const keyboardOpen =
+          pathname === "/watch" &&
+          window.matchMedia("(max-width: 767px)").matches &&
+          (chatInputFocused || (viewportKeyboardOpen && focusInsideChat));
+
+        setWatchKeyboardOpen(keyboardOpen);
+      });
+    };
+
+    document.addEventListener("focusin", syncKeyboardLayout);
+    document.addEventListener("focusout", syncKeyboardLayout);
+    window.addEventListener("resize", syncKeyboardLayout);
+    viewport?.addEventListener("resize", syncKeyboardLayout);
+    viewport?.addEventListener("scroll", syncKeyboardLayout);
+    syncKeyboardLayout();
+
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      document.removeEventListener("focusin", syncKeyboardLayout);
+      document.removeEventListener("focusout", syncKeyboardLayout);
+      window.removeEventListener("resize", syncKeyboardLayout);
+      viewport?.removeEventListener("resize", syncKeyboardLayout);
+      viewport?.removeEventListener("scroll", syncKeyboardLayout);
+    };
+  }, [pathname]);
 
   // Silently refresh the push subscription when permission was already granted.
   useEffect(() => {
@@ -138,8 +179,11 @@ function AuthedLayout() {
 
   return (
     <GlobalMusicProvider>
-    <div className="min-h-screen pb-28">
-      <header className="sticky top-0 z-40 border-b border-border/40 backdrop-blur-xl" style={{ background: "color-mix(in oklab, var(--background) 75%, transparent)" }}>
+    <div
+      className={`authed-app min-h-screen ${watchKeyboardOpen ? "pb-3" : "pb-[calc(7rem+env(safe-area-inset-bottom))]"}`}
+      data-watch-keyboard-open={watchKeyboardOpen ? "true" : "false"}
+    >
+      <header className="watch-app-header sticky top-0 z-40 border-b border-border/40 backdrop-blur-xl" style={{ background: "color-mix(in oklab, var(--background) 75%, transparent)" }}>
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
           <Link to="/dashboard" className="flex items-center gap-2">
             <img
@@ -172,7 +216,12 @@ function AuthedLayout() {
         <Outlet />
       </main>
 
-      <nav className="fixed inset-x-0 bottom-4 z-40 mx-auto flex max-w-md items-center justify-around rounded-full border border-border/50 px-2 py-2 shadow-lg" style={{ background: "color-mix(in oklab, var(--card) 92%, transparent)", backdropFilter: "blur(20px)", boxShadow: "var(--shadow-card)" }}>
+      <nav
+        aria-hidden={watchKeyboardOpen}
+        inert={watchKeyboardOpen}
+        className={`fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center justify-around rounded-full border border-border/50 px-2 py-2 shadow-lg transition-[opacity,transform] duration-150 ${watchKeyboardOpen ? "pointer-events-none translate-y-3 opacity-0" : "translate-y-0 opacity-100"}`}
+        style={{ background: "color-mix(in oklab, var(--card) 92%, transparent)", backdropFilter: "blur(20px)", boxShadow: "var(--shadow-card)" }}
+      >
         {NAV.map((item) => {
           const Icon = item.icon;
           const active = pathname === item.to;

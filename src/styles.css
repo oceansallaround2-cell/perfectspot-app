@@ -228,6 +228,46 @@ button:not(:disabled):active { transform: scale(0.97); }
   .ps-ripple { display: none; }
 }
 
+@media (max-width: 767px) {
+  .watch-app-header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .watch-video-sticky {
+    top: calc(3.75rem + env(safe-area-inset-top));
+  }
+
+  .watch-chat-panel {
+    scroll-margin-block-end: calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  .watch-chat-messages {
+    max-height: min(14rem, 34dvh);
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .watch-chat-panel [data-watch-chat-input="true"] {
+    scroll-margin-block: 0.75rem 14rem;
+  }
+
+  .authed-app[data-watch-keyboard-open="true"] .watch-video-frame {
+    width: min(100%, calc(min(31dvh, 12rem) * 16 / 9));
+    height: min(31dvh, 12rem);
+    margin-inline: auto;
+  }
+
+  .authed-app[data-watch-keyboard-open="true"] .watch-chat-panel {
+    position: sticky;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    z-index: 30;
+  }
+
+  .authed-app[data-watch-keyboard-open="true"] .watch-chat-messages {
+    max-height: min(8rem, 20dvh);
+  }
+}
+
     
 
 
