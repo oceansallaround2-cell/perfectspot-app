@@ -452,10 +452,10 @@ function RoomView({
           <span>{members.map((m) => m.display_name).join(", ")}</span>
         </div>
       </div>
-
-      {/* Pinned / Sticky Video with Live Floating Chat Overlay */}
-      <div className="sticky top-2 z-20">
-        <VideoPanel
+          {/* Pinned / Sticky Video with Live Floating Chat Overlay */}
+      <div className="watch-video-sticky sticky top-2 z-20">
+        <VideoPanel
+          
           room={room}
           latestMessage={latestMessage}
           senderName={latestMessage ? nameMap.get(latestMessage.sender_id) ?? "Partner" : ""}
