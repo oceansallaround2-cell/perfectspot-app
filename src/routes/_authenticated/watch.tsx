@@ -671,8 +671,9 @@ function VideoPanel({
         </Dialog>
       </div>
 
-      {/* Video Container */}
-      <div className="relative aspect-video overflow-hidden rounded-2xl bg-black shadow-inner">
+        {/* Video Container */}
+      <div className="watch-video-frame relative aspect-video overflow-hidden rounded-2xl bg-black shadow-inner transition-[width,height] duration-200">
+        
         {!room.video_url ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
             <Tv className="h-8 w-8 opacity-40 text-primary" />
