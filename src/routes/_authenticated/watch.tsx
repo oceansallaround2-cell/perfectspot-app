@@ -108,8 +108,8 @@ function parseDriveFileId(url: string): string | null {
   return m?.[1] ?? null;
 }
 
-function driveStreamUrl(fileId: string) {
-  return `https://drive.google.com/uc?export=download&id=${fileId}`;
+function drivePreviewUrl(fileId: string) {
+  return `https://drive.google.com/file/d/${fileId}/preview`;
 }
 
 function WatchTogether() {
