@@ -691,10 +691,19 @@ function VideoPanel({
               updateState({ is_playing: isPlaying, position_seconds: Math.floor(pos) });
             }}
           />
-                ) : (
+                        ) : driveId ? (
+          <div className="relative h-full w-full overflow-hidden bg-black">
+            <iframe
+              src={drivePreviewUrl(driveId)}
+              className="h-full w-full border-0"
+              allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
+            />
+          </div>
+        ) : (
           <video
             ref={videoRef}
-            src={driveId ? driveStreamUrl(driveId) : room.video_url}
+            src={room.video_url}
             controls
             preload="metadata"
             playsInline
@@ -704,6 +713,7 @@ function VideoPanel({
             onSeeked={onSeeked}
           />
         )}
+                
 
         {/* Live Floating Chat Overlay right on top of video */}
         {latestMessage && (
