@@ -201,7 +201,58 @@ function WatchTogether() {
       toast.error(msg);
     }
   }, [room, user.id]);
+  const checkLiveRoom = useCallback(async () => {
+    try {
+      const cutoff = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
+      const { data: rooms } = await supabase
+        .from("watch_rooms")
+        .select("*, watch_room_members(id, user_id)")
+        .gte("created_at", cutoff)
+        .order("created_at", { ascending: false })
+        .limit(5);
 
+      if (rooms && rooms.length > 0) {
+        const live = rooms.find((r) => r.watch_room_members && r.watch_room_members.length > 0) || rooms[0];
+        setActiveRoom(live ? (live as unknown as Room) : null);
+      } else {
+        setActiveRoom(null);
+      }
+    } catch {
+      setActiveRoom(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (room) return;
+    checkLiveRoom();
+
+    const channel = supabase
+      .channel("watch_lobby_sync")
+      .on("postgres_changes", { event: "*", schema: "public", table: "watch_rooms" }, () => checkLiveRoom())
+      .on("postgres_changes", { event: "*", schema: "public", table: "watch_room_members" }, () => checkLiveRoom())
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [room, checkLiveRoom]);
+
+  const handleDirectJoin = useCallback(async (targetRoom: Room) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await supabase.from("watch_room_members").upsert(
+        { room_id: targetRoom.id, user_id: user.id },
+        { onConflict: "room_id,user_id" },
+      );
+      setRoom(targetRoom);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to join live room.");
+    } finally {
+      setBusy(false);
+    }
+  }, [user.id]);
+  
   if (room) return <RoomView room={room} onLeave={handleLeave} setRoom={setRoom} />;
 
   return (
