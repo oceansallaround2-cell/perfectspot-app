@@ -271,7 +271,40 @@ function WatchTogether() {
           <span>{error}</span>
         </div>
       )}
-
+      {activeRoom && (
+        <section
+          className="rounded-3xl border border-emerald-500/40 bg-emerald-950/20 p-5 backdrop-blur-md animate-in fade-in duration-300"
+          style={{ boxShadow: "0 0 25px -5px rgba(16, 185, 129, 0.2)" }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                </span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                  Live Room Active
+                </span>
+              </div>
+              <p className="text-sm font-medium text-foreground">
+                Your partner has an open room!
+              </p>
+              <p className="text-xs font-mono text-muted-foreground">
+                Code: {activeRoom.code}
+              </p>
+            </div>
+            <Button
+              onClick={() => handleDirectJoin(activeRoom)}
+              disabled={busy}
+              className="rounded-full bg-emerald-600 px-5 font-semibold text-white shadow-md hover:bg-emerald-500"
+            >
+              Join Room
+            </Button>
+          </div>
+        </section>
+      )}
+      
       <section
         className="rounded-3xl border border-border/50 p-5"
         style={{ background: "var(--gradient-primary)", color: "var(--primary-foreground)" }}
