@@ -118,7 +118,7 @@ function WatchTogether() {
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const [activeRoom, setActiveRoom] = useState<Room | null>(null);
   const handleCreate = useCallback(async () => {
     setBusy(true);
     setError(null);
