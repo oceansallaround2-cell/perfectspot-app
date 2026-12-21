@@ -123,6 +123,37 @@ function WatchTogether() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeRoom, setActiveRoom] = useState<Room | null>(null);
+    // Saved watch history to resume where you left off
+  const [lastWatched, setLastWatched] = useState<{ url: string; time: number; savedAt: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("perfectspot_last_watch");
+      if (raw) setLastWatched(JSON.parse(raw));
+    } catch {
+      /* noop */
+    }
+  }, []);
+
+  // Auto-leave room when closing tab, locking phone, or navigating away
+  useEffect(() => {
+    if (!room) return;
+    const handleUnload = () => {
+      // Remove member immediately on close
+      supabase
+        .from("watch_room_members")
+        .delete()
+        .eq("room_id", room.id)
+        .eq("user_id", user.id);
+    };
+    window.addEventListener("beforeunload", handleUnload);
+    window.addEventListener("pagehide", handleUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleUnload);
+      window.removeEventListener("pagehide", handleUnload);
+    };
+  }, [room, user.id]);
+  
   const handleCreate = useCallback(async () => {
     setBusy(true);
     setError(null);
