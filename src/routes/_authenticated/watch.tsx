@@ -1205,6 +1205,168 @@ function VoicePanel({ roomId, userId }: { roomId: string; userId: string }) {
 }
 
 /* ---------------- Chat with Dedicated Voice Preview & Discard ---------------- */
+function parseReply(raw: string) {
+  const match = raw.match(/^\[reply:([^:]+):([^\]]+)\]\n([\s\S]*)$/);
+  if (!match) return null;
+  return { replyAuthor: match[1], replyText: match[2], body: match[3] };
+}
+
+function SwipeableChatMessage({
+  message,
+  mine,
+  isVoice,
+  audioUrl,
+  senderName,
+  onReply,
+  onDelete,
+}: {
+  message: Message;
+  mine: boolean;
+  isVoice: boolean;
+  audioUrl?: string;
+  senderName: string;
+  onReply: (m: Message) => void;
+  onDelete: (m: Message) => void;
+}) {
+  const [offsetX, setOffsetX] = useState(0);
+  const [swiping, setSwiping] = useState(false);
+  const startX = useRef(0);
+  const startY = useRef(0);
+  const isHorizontalSwipe = useRef<boolean | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    startX.current = touch.clientX;
+    startY.current = touch.clientY;
+    isHorizontalSwipe.current = null;
+    setSwiping(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = touch.clientX - startX.current;
+    const dy = touch.clientY - startY.current;
+
+    if (isHorizontalSwipe.current === null) {
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+        isHorizontalSwipe.current = Math.abs(dx) > Math.abs(dy);
+      }
+    }
+
+    if (!isHorizontalSwipe.current) return;
+    if (dx > 0) {
+      setOffsetX(Math.min(dx, 70));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (offsetX > 40) {
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate(20);
+      }
+      onReply(message);
+    }
+    setOffsetX(0);
+    setSwiping(false);
+    isHorizontalSwipe.current = null;
+  };
+
+  const parsed = parseReply(message.message);
+
+  return (
+    <div className={`relative flex flex-col gap-1 ${mine ? "items-end" : "items-start"}`}>
+      {/* Curved reply icon revealed while swiping right */}
+      <div
+        className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 text-primary transition-opacity"
+        style={{
+          opacity: offsetX > 15 ? Math.min(1, (offsetX - 15) / 25) : 0,
+          transform: `scale(${Math.min(1.15, 0.7 + offsetX / 50)})`,
+        }}
+      >
+        <Reply className="h-4 w-4" />
+      </div>
+
+      <div
+        className={`group flex items-center gap-1.5 ${mine ? "flex-row-reverse" : "flex-row"}`}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        style={{
+          transform: `translateX(${offsetX}px)`,
+          transition: swiping ? "none" : "transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)",
+          touchAction: "pan-y",
+        }}
+      >
+        {mine && (
+          <ConfirmDialog
+            title={isVoice ? "Delete this voice note?" : "Delete this message?"}
+            description="It will disappear for both of you right away."
+            onConfirm={() => onDelete(message)}
+            trigger={
+              <button
+                aria-label="Delete message"
+                className="press-pop rounded-full p-1.5 text-muted-foreground opacity-70 transition hover:bg-destructive/10 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            }
+          />
+        )}
+
+        <button
+          type="button"
+          onClick={() => onReply(message)}
+          aria-label="Reply to message"
+          className="press-pop rounded-full p-1.5 text-muted-foreground opacity-70 transition hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover:opacity-100"
+        >
+          <Reply className="h-3.5 w-3.5" />
+        </button>
+
+        {/* Message Bubble */}
+        <div
+          className={`max-w-[82%] rounded-2xl px-3 py-2 text-sm select-text ${mine ? "text-primary-foreground" : "bg-muted"}`}
+          style={mine ? { background: "var(--gradient-primary)" } : undefined}
+        >
+          {!mine && <div className="text-[10px] font-semibold opacity-80">{senderName}</div>}
+
+          {/* Quoted Preview inside bubble */}
+          {parsed && (
+            <div
+              className={`mb-1.5 rounded-lg border-l-2 px-2 py-1 text-[11px] ${
+                mine
+                  ? "border-primary-foreground/70 bg-black/25 text-primary-foreground/90"
+                  : "border-primary/70 bg-background/60 text-foreground/90"
+              }`}
+            >
+              <div className="font-semibold">{parsed.replyAuthor}</div>
+              <div className="line-clamp-1 italic opacity-85">{parsed.replyText}</div>
+            </div>
+          )}
+
+          {isVoice && audioUrl ? (
+            <div className="mt-1 flex items-center gap-2">
+              <audio controls src={audioUrl} className="h-8 w-52 max-w-full" />
+            </div>
+          ) : (
+            <div className="whitespace-pre-wrap break-words">{parsed ? parsed.body : message.message}</div>
+          )}
+
+          <div className={`mt-0.5 text-[10px] ${mine ? "opacity-80" : "text-muted-foreground"}`}>
+            {new Date(message.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </div>
+        </div>
+      </div>
+
+      {/* Emoji Reactions Bar */}
+      <div className="px-1">
+        <ReactionBar targetId={message.id} align={mine ? "end" : "start"} />
+      </div>
+    </div>
+  );
+}
 
 function ChatPanel({
   roomId,
