@@ -17,9 +17,13 @@ import {
   Trash2,
   HardDrive,
   MessageCircle,
-  RotateCcw,
-  Info,
+    RotateCcw,
+  Info,
+  Reply,
+  X,
 } from "lucide-react";
+
+import { ReactionsProvider, ReactionBar } from "@/components/Reactions";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { supabase } from "@/integrations/supabase/client";
