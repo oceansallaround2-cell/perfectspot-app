@@ -335,6 +335,41 @@ function WatchTogether() {
           <span>{error}</span>
         </div>
       )}
+            {/* Resume Previous Movie / Video Banner */}
+      {lastWatched && (
+        <section className="animate-fade-up rounded-2xl border border-primary/30 bg-primary/10 p-3.5 backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Tv className="h-4 w-4 text-primary" />
+              <div className="text-xs">
+                <span className="font-semibold text-foreground">Resume last video?</span>{" "}
+                <span className="text-muted-foreground">Saved at {formatTime(lastWatched.time)}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                className="btn-romantic h-7 rounded-full px-3 text-xs"
+                onClick={handleResume}
+              >
+                Start Room & Resume
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 rounded-full px-2 text-xs text-muted-foreground"
+                onClick={() => {
+                  localStorage.removeItem("perfectspot_last_watch");
+                  setLastWatched(null);
+                }}
+              >
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+      
       {activeRoom && (
         <section
           className="rounded-3xl border border-emerald-500/40 bg-emerald-950/20 p-5 backdrop-blur-md animate-in fade-in duration-300"
