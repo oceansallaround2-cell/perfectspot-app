@@ -1384,6 +1384,7 @@ function ChatPanel({
   onNewMessageSent: (msg: Message) => void;
 }) {
   const [text, setText] = useState("");
+    const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [uploading, setUploading] = useState(false);
