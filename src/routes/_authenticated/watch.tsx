@@ -783,7 +783,15 @@ function VideoPanel({
     updateState({ position_seconds: next });
   };
 
-  const seekFwdYt = () => {  // Continuously remember what is being watched
+    const seekFwdYt = () => {
+    const p = ytPlayerRef.current;
+    const current = p ? p.getCurrentTime() : room.position_seconds;
+    const next = current + 10;
+    p?.seekTo(next, true);
+    updateState({ position_seconds: next });
+  };
+
+  // Continuously remember what is being watched
   useEffect(() => {
     if (room.video_url) {
       try {
@@ -824,13 +832,7 @@ function VideoPanel({
     },
     [room.position_seconds, updateState],
   );
-    
-    const p = ytPlayerRef.current;
-    const current = p ? p.getCurrentTime() : room.position_seconds;
-    const next = current + 10;
-    p?.seekTo(next, true);
-    updateState({ position_seconds: next });
-  };
+  
 
     return (
     <div
