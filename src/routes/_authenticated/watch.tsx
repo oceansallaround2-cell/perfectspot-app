@@ -961,24 +961,75 @@ function VideoPanel({
         )}
       </div>
 
-      {/* Synchronized YouTube Controls Bar */}
-      {ytId && (
-        <div className="mt-3 flex items-center justify-center gap-2">
-          <Button variant="outline" size="sm" onClick={seekBackYt} className="h-8 rounded-full px-3 text-xs">
-            -10s
-          </Button>
-          <Button size="sm" onClick={togglePlayYt} className="h-8 rounded-full px-4">
-            {room.is_playing ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}
-            {room.is_playing ? "Pause" : "Play Together"}
-          </Button>
-          <Button variant="outline" size="sm" onClick={seekFwdYt} className="h-8 rounded-full px-3 text-xs">
-            +10s
-          </Button>
-          <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">
-            {formatTime(room.position_seconds)}
-          </span>
-        </div>
-      )}
+           {/* Synchronized Controls Bar for YouTube AND Google Drive */}
+      {(ytId || driveId) && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => (ytId ? seekBackYt() : adjustTime(-60))}
+            className="h-8 rounded-full px-2.5 text-xs"
+            title="Back 1 minute"
+          >
+            -1m
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => (ytId ? seekBackYt() : adjustTime(-10))}
+            className="h-8 rounded-full px-2.5 text-xs"
+            title="Back 10 seconds"
+          >
+            -10s
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={ytId ? togglePlayYt : () => updateState({ is_playing: !room.is_playing })}
+            className="btn-romantic h-8 rounded-full px-4 text-xs font-medium"
+          >
+            {room.is_playing ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}
+            {room.is_playing ? "Pause" : "Play Together"}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => (ytId ? seekFwdYt() : adjustTime(10))}
+            className="h-8 rounded-full px-2.5 text-xs"
+            title="Forward 10 seconds"
+          >
+            +10s
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => (ytId ? seekFwdYt() : adjustTime(60))}
+            className="h-8 rounded-full px-2.5 text-xs"
+            title="Forward 1 minute"
+          >
+            +1m
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={catchUpToPartner}
+            className="h-8 rounded-full px-3 text-xs text-primary"
+            title="Sync with whoever is furthest ahead"
+          >
+            Catch Up
+          </Button>
+
+          <span className="ml-1 font-mono text-xs font-medium tabular-nums text-primary">
+            {formatTime(room.position_seconds)}
+          </span>
+        </div>
+      )}
+      
+     
     </div>
   );
 }
