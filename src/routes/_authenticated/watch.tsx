@@ -1584,12 +1584,56 @@ function ChatPanel({
     }
   };
 
-    return (
-    <div className="watch-chat-panel rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
-      <div className="mb-2 text-sm font-medium">Live Chat</div>
+      return (
+    <ReactionsProvider targetType="watch_message" userId={userId}>
+      <div className="watch-chat-panel rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
+        <div className="mb-2 text-sm font-medium">Live Chat</div>
 
-      {/* Messages Scroll Area */}
-      <div ref={scrollRef} className="watch-chat-messages mb-3 max-h-56 space-y-2 overflow-y-auto pr-1">
+        {/* Messages Scroll Area */}
+        <div ref={scrollRef} className="watch-chat-messages mb-3 max-h-56 space-y-3 overflow-y-auto pr-1">
+          {messages.length === 0 && (
+            <div className="py-6 text-center text-xs text-muted-foreground">
+              No messages yet. Send a message or record a voice note!
+            </div>
+          )}
+          {messages.map((m) => (
+            <SwipeableChatMessage
+              key={m.id}
+              message={m}
+              mine={m.sender_id === userId}
+              isVoice={m.kind === "voice"}
+              audioUrl={audioUrls[m.id]}
+              senderName={nameMap.get(m.sender_id) ?? "Partner"}
+              onReply={setReplyingTo}
+              onDelete={removeMessage}
+            />
+          ))}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Reply-To Preview Banner */}
+        {replyingTo && (
+          <div className="mb-2 flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs animate-in fade-in slide-in-from-bottom-1 duration-150">
+            <div className="flex items-center gap-2 min-w-0">
+              <Reply className="h-3.5 w-3.5 text-primary shrink-0" />
+              <div className="min-w-0 flex-1 truncate">
+                <span className="font-semibold text-primary">
+                  Replying to {replyingTo.sender_id === userId ? "yourself" : (nameMap.get(replyingTo.sender_id) ?? "Partner")}:
+                </span>{" "}
+                <span className="text-muted-foreground">
+                  {replyingTo.kind === "voice" ? "🎤 Voice note" : replyingTo.message.replace(/^\[reply:[^\]]+\]\n/, "")}
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => setReplyingTo(null)}
+              className="p-1 rounded-full text-muted-foreground hover:bg-background/40 hover:text-foreground shrink-0 transition"
+              aria-label="Cancel reply"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         
         {messages.length === 0 && (
           <div className="py-6 text-center text-xs text-muted-foreground">
