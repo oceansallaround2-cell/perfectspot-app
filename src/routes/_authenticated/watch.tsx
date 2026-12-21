@@ -1430,25 +1430,36 @@ function ChatPanel({
     return m;
   }, [members]);
 
-  const send = async () => {
-    const message = text.trim();
-    if (!message) return;
-    setText("");
-    const { data, error } = await supabase
-      .from("watch_messages")
-      .insert({ room_id: roomId, sender_id: userId, message, kind: "text" })
-      .select()
-      .single();
+    const send = async () => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setText("");
 
-    if (error || !data) {
-      toast.error("Failed to send");
-      setText(message);
-      return;
-    }
-    const msg = data as Message;
-    setMessages((cur) => (cur.some((item) => item.id === msg.id) ? cur : [...cur, msg]));
-    onNewMessageSent(msg);
-  };
+    let message = trimmed;
+    if (replyingTo) {
+      const author = replyingTo.sender_id === userId ? "You" : (nameMap.get(replyingTo.sender_id) ?? "Partner");
+      const rawSnippet = replyingTo.kind === "voice" ? "🎤 Voice note" : replyingTo.message.replace(/^\[reply:[^\]]+\]\n/, "");
+      const snippet = rawSnippet.slice(0, 50).replace(/[\]\n]/g, " ");
+      message = `[reply:${author}:${snippet}]\n${message}`;
+      setReplyingTo(null);
+    }
+
+    const { data, error } = await supabase
+      .from("watch_messages")
+      .insert({ room_id: roomId, sender_id: userId, message, kind: "text" })
+      .select()
+      .single();
+
+    if (error || !data) {
+      toast.error("Failed to send");
+      setText(trimmed);
+      return;
+    }
+    const msg = data as Message;
+    setMessages((cur) => (cur.some((item) => item.id === msg.id) ? cur : [...cur, msg]));
+    onNewMessageSent(msg);
+  };
+  
 
     const startRecording = async () => {
     try {
