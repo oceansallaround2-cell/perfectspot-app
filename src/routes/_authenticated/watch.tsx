@@ -1491,7 +1491,159 @@ function YouTubePlayer({
     
   return <div ref={containerRef} className="h-full w-full" />;
 }
+function YouTubePlayer({
+  videoId,
+  room,
+  remoteAction,
+  onPlayerReady,
+  onLocalAction,
+}: {
+  videoId: string;
+  room: Room;
+  remoteAction: PlaybackEvent | null;
+  onPlayerReady: (player: YTPlayer) => void;
+  onLocalAction: (action: "play" | "pause" | "seek", position: number) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<YTPlayer | null>(null);
+  const isSyncingFromRemoteRef = useRef(false);
 
+  // Helper: compute exact current timestamp accounting for elapsed playback time
+  const getCalculatedTime = useCallback(() => {
+    if (!room.is_playing) return room.position_seconds;
+    const elapsed = Math.max(0, (Date.now() - new Date(room.last_sync_at).getTime()) / 1000);
+    return room.position_seconds + elapsed;
+  }, [room.is_playing, room.position_seconds, room.last_sync_at]);
+
+  useEffect(() => {
+    let mounted = true;
+    loadYouTubeAPI().then(() => {
+      if (!mounted || !containerRef.current) return;
+      const YT = (window as unknown as {
+        YT: {
+          Player: new (
+            el: HTMLElement,
+            opts: {
+              videoId: string;
+              playerVars: Record<string, unknown>;
+              events: Record<string, (ev: unknown) => void>;
+            },
+          ) => YTPlayer;
+        };
+      }).YT;
+
+      playerRef.current = new YT.Player(containerRef.current, {
+        videoId,
+        playerVars: {
+          autoplay: 0,
+          controls: 0, // Keeps native intrusive settings menus off the screen
+          disablekb: 1,
+          fs: 0,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+        },
+        events: {
+          onReady: () => {
+            if (!mounted || !playerRef.current) return;
+            onPlayerReady(playerRef.current);
+            const targetTime = getCalculatedTime();
+            if (targetTime > 0) playerRef.current.seekTo(targetTime, true);
+            if (room.is_playing) playerRef.current.playVideo();
+          },
+          onStateChange: (event: unknown) => {
+            if (isSyncingFromRemoteRef.current) return;
+            const data = (event as { data: number })?.data;
+            if (!playerRef.current) return;
+            const curTime = playerRef.current.getCurrentTime();
+            const safeTime = curTime > 0 ? curTime : room.position_seconds;
+
+            // 1 = PLAYING, 2 = PAUSED
+            if (data === 1 && !room.is_playing) {
+              onLocalAction("play", safeTime);
+            } else if (data === 2 && room.is_playing) {
+              onLocalAction("pause", safeTime);
+            }
+          },
+        },
+      });
+    });
+
+    return () => {
+      mounted = false;
+      try {
+        playerRef.current?.destroy();
+      } catch {
+        /* noop */
+      }
+      playerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoId]);
+
+  // Apply remote broadcast actions smoothly without loopback
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p || !remoteAction) return;
+
+    isSyncingFromRemoteRef.current = true;
+    try {
+      const cur = p.getCurrentTime() || 0;
+      const elapsed = remoteAction.is_playing
+        ? Math.max(0, (Date.now() - new Date(remoteAction.last_sync_at).getTime()) / 1000)
+        : 0;
+      const target = remoteAction.position_seconds + elapsed;
+
+      if (remoteAction.action === "pause") {
+        p.pauseVideo();
+        if (Math.abs(cur - target) > 1.0) p.seekTo(target, true);
+      } else if (remoteAction.action === "play") {
+        if (Math.abs(cur - target) > 1.5) p.seekTo(target, true);
+        p.playVideo();
+      } else if (remoteAction.action === "seek") {
+        p.seekTo(target, true);
+      }
+    } catch {
+      /* noop */
+    } finally {
+      setTimeout(() => {
+        isSyncingFromRemoteRef.current = false;
+      }, 500);
+    }
+  }, [remoteAction]);
+
+  // Periodic drift check: auto-catchup if one user lags by > 3 seconds
+  useEffect(() => {
+    if (!room.is_playing) return;
+
+    const interval = setInterval(() => {
+      const p = playerRef.current;
+      if (!p || isSyncingFromRemoteRef.current) return;
+
+      try {
+        const cur = p.getCurrentTime() || 0;
+        const target = getCalculatedTime();
+        const drift = Math.abs(cur - target);
+
+        // If drift is between 3 and 10 seconds, silently snap back into sync
+        if (drift > 3.0 && drift < 300) {
+          isSyncingFromRemoteRef.current = true;
+          p.seekTo(target, true);
+          setTimeout(() => {
+            isSyncingFromRemoteRef.current = false;
+          }, 400);
+        }
+      } catch {
+        /* noop */
+      }
+    }, 2500);
+
+    return () => clearInterval(interval);
+  }, [room.is_playing, getCalculatedTime]);
+
+  return <div ref={containerRef} className="h-full w-full" />;
+          }
+          
 /* ---------------- WebRTC Voice Chat ---------------- */
 
 const ICE_SERVERS: RTCIceServer[] = [
