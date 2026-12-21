@@ -783,7 +783,48 @@ function VideoPanel({
     updateState({ position_seconds: next });
   };
 
-  const seekFwdYt = () => {
+  const seekFwdYt = () => {  // Continuously remember what is being watched
+  useEffect(() => {
+    if (room.video_url) {
+      try {
+        localStorage.setItem(
+          "perfectspot_last_watch",
+          JSON.stringify({
+            url: room.video_url,
+            time: room.position_seconds ?? 0,
+            savedAt: new Date().toISOString(),
+          }),
+        );
+      } catch {
+        /* noop */
+      }
+    }
+  }, [room.video_url, room.position_seconds]);
+
+  // Catch Up: if one person is behind, bring them to the furthest time
+  const catchUpToPartner = useCallback(async () => {
+    const { data } = await supabase
+      .from("watch_rooms")
+      .select("position_seconds, is_playing")
+      .eq("id", room.id)
+      .single();
+
+    if (data) {
+      const furthest = Math.max(room.position_seconds, data.position_seconds);
+      await updateState({ position_seconds: furthest, is_playing: true });
+      toast.success(`Synced to ${formatTime(furthest)}`);
+    }
+  }, [room.id, room.position_seconds, updateState]);
+
+  // Time adjustment helpers (-60s, -10s, +10s, +60s)
+  const adjustTime = useCallback(
+    async (delta: number) => {
+      const next = Math.max(0, (room.position_seconds ?? 0) + delta);
+      await updateState({ position_seconds: next });
+    },
+    [room.position_seconds, updateState],
+  );
+    
     const p = ytPlayerRef.current;
     const current = p ? p.getCurrentTime() : room.position_seconds;
     const next = current + 10;
