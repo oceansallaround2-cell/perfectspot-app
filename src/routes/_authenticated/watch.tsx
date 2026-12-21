@@ -287,6 +287,35 @@ function WatchTogether() {
       setBusy(false);
     }
   }, [user.id]);
+    const handleResume = useCallback(async () => {
+    if (!lastWatched) return;
+    setBusy(true);
+    try {
+      for (let i = 0; i < 5; i++) {
+        const code = genCode();
+        const { data, error: e } = await supabase
+          .from("watch_rooms")
+          .insert({
+            code,
+            creator_id: user.id,
+            video_url: lastWatched.url,
+            position_seconds: lastWatched.time,
+          })
+          .select()
+          .single();
+        if (!e && data) {
+          await supabase.from("watch_room_members").upsert(
+            { room_id: data.id, user_id: user.id },
+            { onConflict: "room_id,user_id" },
+          );
+          setRoom(data as Room);
+          return;
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [lastWatched, user.id]);
   
   if (room) return <RoomView room={room} onLeave={handleLeave} setRoom={setRoom} />;
 
