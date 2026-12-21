@@ -1762,16 +1762,17 @@ function ChatPanel({
         >
           {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
         </Button>
-        <Button
-          onClick={send}
-          size="icon"
-          disabled={!text.trim() || uploading}
-          className="btn-romantic press-pop shrink-0 rounded-full"
-          aria-label="Send message"
-        >
-          <Send className="h-4 w-4" />
-        </Button>
-      </div>
-    </div>
-  );
-  }
+                <Button
+          onClick={send}
+          size="icon"
+          disabled={!text.trim() || uploading}
+          className="btn-romantic press-pop shrink-0 rounded-full"
+          aria-label="Send message"
+        >
+          <Send className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  </ReactionsProvider>
+  );
+}
