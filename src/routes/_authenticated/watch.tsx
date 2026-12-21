@@ -629,22 +629,40 @@ function RoomView({
           </div>
         </div>
         <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-          <Users className="h-3.5 w-3.5" />
-          <span>{members.length} online</span>
-          <span>·</span>
-          <span>{members.map((m) => m.display_name).join(", ")}</span>
-        </div>
-      </div>
-          {/* Pinned / Sticky Video with Live Floating Chat Overlay */}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5">
+            <Users className="h-3.5 w-3.5 text-primary" />
+            <span>{members.map((m) => m.display_name).join(", ")}</span>
+          </div>
+          <span className="text-border/60">•</span>
+          <span className="flex items-center gap-1 font-medium">
+            {members.length >= 2 ? (
+              <span className="flex items-center gap-1 text-emerald-400">
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                Both connected
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-amber-400">
+                <span className="inline-block h-2 w-2 rounded-full bg-amber-400/80" />
+                Waiting for partner...
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+          {/* Pinned / Sticky Video with Live Floating Chat Overlay */}
       <div className="watch-video-sticky sticky top-2 z-20">
         <VideoPanel
-          
-          room={room}
-          latestMessage={latestMessage}
-          senderName={latestMessage ? nameMap.get(latestMessage.sender_id) ?? "Partner" : ""}
-          isCurrentUser={latestMessage?.sender_id === user.id}
-        />
-      </div>
+          room={room}
+          setRoom={setRoom}
+          userId={user.id}
+          latestMessage={latestMessage}
+          senderName={latestMessage ? nameMap.get(latestMessage.sender_id) ?? "Partner" : ""}
+          isCurrentUser={latestMessage?.sender_id === user.id}
+          membersCount={members.length}
+        />
+      </div>
+        
 
       <VoicePanel roomId={room.id} userId={user.id} />
 
