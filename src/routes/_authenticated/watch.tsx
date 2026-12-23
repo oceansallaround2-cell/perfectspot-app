@@ -21,6 +21,8 @@ import {
   Info,
   Reply,
   X,
+  Clock,
+  Zap,
 } from "lucide-react";
 
 import { ReactionsProvider, ReactionBar } from "@/components/Reactions";
