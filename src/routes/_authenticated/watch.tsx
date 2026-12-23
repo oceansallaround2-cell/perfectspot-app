@@ -1299,6 +1299,11 @@ function YouTubePlayer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const isSyncingFromRemoteRef = useRef(false);
+    const roomRef = useRef(room);
+  useEffect(() => {
+    roomRef.current = room;
+  }, [room]);
+  
 
   // Helper: compute exact current timestamp accounting for elapsed playback time
   const getCalculatedTime = useCallback(() => {
