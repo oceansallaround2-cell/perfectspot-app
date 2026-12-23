@@ -1594,6 +1594,9 @@ function YouTubePlayer({
 
     return () => clearInterval(interval);
   }, [room.is_playing, getCalculatedTime]);
+    return <div ref={containerRef} className="h-full w-full" />;
+}
+
           
           
 /* ---------------- WebRTC Voice Chat ---------------- */
