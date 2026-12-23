@@ -252,10 +252,12 @@ button:not(:disabled):active { transform: scale(0.97); }
   }
 
   .authed-app[data-watch-keyboard-open="true"] .watch-video-frame {
-    width: min(100%, calc(min(31dvh, 12rem) * 16 / 9));
-    height: min(31dvh, 12rem);
+    width: 100%;
+    max-height: min(38dvh, 18rem);
+    aspect-ratio: 16 / 9;
     margin-inline: auto;
   }
+  
 
   .authed-app[data-watch-keyboard-open="true"] .watch-chat-panel {
     position: sticky;
