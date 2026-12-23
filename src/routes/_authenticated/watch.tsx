@@ -1098,10 +1098,12 @@ function VideoPanel({
             savedAt: new Date().toISOString(),
           }),
         );
-      } catch {}
+            } catch {
+        /* noop */
+      }
     }
   }, [room.video_url, room.position_seconds, driveId, myDriveTime]);
-
+    
   const driveDiff = partnerDriveState ? Math.round(partnerDriveState.time - myDriveTime) : null;
 
   return (
