@@ -446,213 +446,159 @@ function WatchTogether() {
 }
 
 /* ---------------- Room View ---------------- */
-
 function RoomView({
-  room,
-  onLeave,
-  setRoom,
+  room,
+  onLeave,
+  setRoom,
 }: {
-  room: Room;
-  onLeave: () => void;
-  setRoom: (r: Room) => void;
+  room: Room;
+  onLeave: () => void;
+  setRoom: (r: Room) => void;
 }) {
-  const { user } = Route.useRouteContext();
-  const [members, setMembers] = useState<Member[]>([]);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [copied, setCopied] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [latestMessage, setLatestMessage] = useState<Message | null>(null);
-  const noticeTimerRef = useRef<number | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
-  const overlayTimerRef = useRef<number | null>(null);
+  const { user } = Route.useRouteContext();
+  const [members, setMembers] = useState<Member[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [latestMessage, setLatestMessage] = useState<Message | null>(null);
+  const [roomDialogOpen, setRoomDialogOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const overlayTimerRef = useRef<number | null>(null);
 
-  // Load members + messages
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const [{ data: mem }, { data: msgs }] = await Promise.all([
-        supabase.from("watch_room_members").select("*").eq("room_id", room.id).order("joined_at"),
-        supabase.from("watch_messages").select("*").eq("room_id", room.id).order("created_at"),
-      ]);
-      if (cancelled) return;
-      if (mem) {
-        const ids = Array.from(new Set((mem as Member[]).map((m) => m.user_id)));
-        const { data: profs } = await supabase.from("profiles").select("id,display_name").in("id", ids);
-        const map = new Map((profs ?? []).map((p) => [p.id as string, p.display_name as string]));
-        setMembers((mem as Member[]).map((m) => ({ ...m, display_name: map.get(m.user_id) ?? "Partner" })));
-      }
-      if (msgs) setMessages(msgs as Message[]);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [room.id]);
+  // Load members + messages
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [{ data: mem }, { data: msgs }] = await Promise.all([
+        supabase.from("watch_room_members").select("*").eq("room_id", room.id).order("joined_at"),
+        supabase.from("watch_messages").select("*").eq("room_id", room.id).order("created_at"),
+      ]);
+      if (cancelled) return;
+      if (mem) {
+        const ids = Array.from(new Set((mem as Member[]).map((m) => m.user_id)));
+        const { data: profs } = await supabase.from("profiles").select("id,display_name").in("id", ids);
+        const map = new Map((profs ?? []).map((p) => [p.id as string, p.display_name as string]));
+        setMembers((mem as Member[]).map((m) => ({ ...m, display_name: map.get(m.user_id) ?? "Partner" })));
+      }
+      if (msgs) setMessages(msgs as Message[]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [room.id]);
 
-  // Realtime updates
-  useEffect(() => {
-    const channel = supabase
-      .channel(`watch-room-${room.id}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "watch_rooms", filter: `id=eq.${room.id}` },
-        (payload) => setRoom(payload.new as Room),
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "watch_rooms", filter: `id=eq.${room.id}` },
-        () => {
-          setNotice("This room was closed by the creator.");
-          if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-          noticeTimerRef.current = window.setTimeout(() => onLeave(), 1500);
-        },
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "watch_room_members", filter: `room_id=eq.${room.id}` },
-        async () => {
-          const { data: mem } = await supabase
-            .from("watch_room_members")
-            .select("*")
-            .eq("room_id", room.id)
-            .order("joined_at");
-          if (!mem) return;
-          const ids = Array.from(new Set((mem as Member[]).map((m) => m.user_id)));
-          const { data: profs } = await supabase.from("profiles").select("id,display_name").in("id", ids);
-          const map = new Map((profs ?? []).map((p) => [p.id as string, p.display_name as string]));
-          setMembers((mem as Member[]).map((m) => ({ ...m, display_name: map.get(m.user_id) ?? "Partner" })));
-        },
-      )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "watch_messages", filter: `room_id=eq.${room.id}` },
-        (payload) => {
-          const incoming = payload.new as Message;
-          setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
-          // Pop up floating overlay on top of the video
-          setLatestMessage(incoming);
-          if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
-          overlayTimerRef.current = window.setTimeout(() => setLatestMessage(null), 5000);
-        },
-      )
-      .on(
-        "postgres_changes",
-        { event: "DELETE", schema: "public", table: "watch_messages" },
-        (payload) => {
-          const removed = payload.old as { id?: string };
-          if (!removed?.id) return;
-          setMessages((prev) => prev.filter((m) => m.id !== removed.id));
-        },
-      )
-      .subscribe();
+  // Realtime updates
+  useEffect(() => {
+    const channel = supabase
+      .channel(`watch-room-${room.id}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "watch_rooms", filter: `id=eq.${room.id}` },
+        (payload) => setRoom(payload.new as Room),
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "watch_rooms", filter: `id=eq.${room.id}` },
+        () => {
+          setNotice("This room was closed by the creator.");
+          if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+          noticeTimerRef.current = window.setTimeout(() => onLeave(), 1500);
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "watch_room_members", filter: `room_id=eq.${room.id}` },
+        async () => {
+          const { data: mem } = await supabase
+            .from("watch_room_members")
+            .select("*")
+            .eq("room_id", room.id)
+            .order("joined_at");
+          if (!mem) return;
+          const ids = Array.from(new Set((mem as Member[]).map((m) => m.user_id)));
+          const { data: profs } = await supabase.from("profiles").select("id,display_name").in("id", ids);
+          const map = new Map((profs ?? []).map((p) => [p.id as string, p.display_name as string]));
+          setMembers((mem as Member[]).map((m) => ({ ...m, display_name: map.get(m.user_id) ?? "Partner" })));
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "watch_messages", filter: `room_id=eq.${room.id}` },
+        (payload) => {
+          const incoming = payload.new as Message;
+          setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          setLatestMessage(incoming);
+          if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
+          overlayTimerRef.current = window.setTimeout(() => setLatestMessage(null), 5000);
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "watch_messages" },
+        (payload) => {
+          const removed = payload.old as { id?: string };
+          if (!removed?.id) return;
+          setMessages((prev) => prev.filter((m) => m.id !== removed.id));
+        },
+      )
+      .subscribe();
 
-    return () => {
-      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-      if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
-      supabase.removeChannel(channel);
-    };
-  }, [room.id, onLeave, setRoom]);
+    return () => {
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
+      supabase.removeChannel(channel);
+    };
+  }, [room.id, onLeave, setRoom]);
 
-  const copyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(room.code);
-      setCopied(true);
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error("Could not copy code");
-    }
-  };
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCopied(true);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Could not copy code");
+    }
+  };
 
-  const shareCode = async () => {
-    const text = `Join my Watch Together room with code: ${room.code}`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: "Watch Together", text });
-      } catch {
-        /* user cancelled */
-      }
-    } else {
-      await navigator.clipboard.writeText(text);
-      toast.success("Invite copied to clipboard");
-    }
-  };
+  const shareCode = async () => {
+    const text = `Join my Watch Together room with code: ${room.code}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Watch Together", text });
+      } catch {
+        /* user cancelled */
+      }
+    } else {
+      await navigator.clipboard.writeText(text);
+      toast.success("Invite copied to clipboard");
+    }
+  };
 
-  const nameMap = useMemo(() => {
-    const m = new Map<string, string>();
-    members.forEach((mem) => mem.display_name && m.set(mem.user_id, mem.display_name));
-    return m;
-  }, [members]);
+  const nameMap = useMemo(() => {
+    const m = new Map<string, string>();
+    members.forEach((mem) => mem.display_name && m.set(mem.user_id, mem.display_name));
+    return m;
+  }, [members]);
 
-    return (
-    <div className="space-y-4 pb-32">
+  // Partner's real display name (independent of who sent the last chat message)
+  const partnerName = useMemo(
+    () => members.find((m) => m.user_id !== user.id)?.display_name ?? "Partner",
+    [members, user.id],
+  );
+
+  return (
+    <div className="space-y-2.5 pb-28">
       {notice && (
-      
-        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {notice}
-        </div>
-      )}
-
-      {/* Room Header */}
-      <div className="rounded-3xl border border-border/50 bg-card p-4" style={{ boxShadow: "var(--shadow-card)" }}>
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Room code</div>
-            <div className="font-mono text-2xl font-semibold tracking-widest text-primary">{room.code}</div>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={copyCode} className="rounded-full">
-              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            </Button>
-            <Button variant="outline" size="sm" onClick={shareCode} className="rounded-full">
-              Share
-            </Button>
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="rounded-full text-destructive hover:text-destructive"
-                  aria-label="Leave room"
-                >
-                  <LogOut className="h-4 w-4" />
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Leave Room?</AlertDialogTitle>
-                  <AlertDialogDescription>You will disconnect from the room.</AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={onLeave}>Leave</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <Users className="h-3.5 w-3.5 text-primary" />
-            <span>{members.map((m) => m.display_name).join(", ")}</span>
-          </div>
-          <span className="text-border/60">•</span>
-          <span className="flex items-center gap-1 font-medium">
-            {members.length >= 2 ? (
-              <span className="flex items-center gap-1 text-emerald-400">
-                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-                Both connected
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 text-amber-400">
-                <span className="inline-block h-2 w-2 rounded-full bg-amber-400/80" />
-                Waiting for partner...
-              </span>
-            )}
-          </span>
+        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {notice}
         </div>
-      </div>
-          {/* Pinned / Sticky Video with Live Floating Chat Overlay */}
+      )}
+
+      {/* Video + compact toolbar (only video & chat visible by default) */}
       <div className="watch-video-sticky sticky top-2 z-20">
         <VideoPanel
           room={room}
@@ -660,28 +606,101 @@ function RoomView({
           userId={user.id}
           latestMessage={latestMessage}
           senderName={latestMessage ? nameMap.get(latestMessage.sender_id) ?? "Partner" : ""}
+          partnerName={partnerName}
           isCurrentUser={latestMessage?.sender_id === user.id}
           membersCount={members.length}
+          voiceOpen={voiceOpen}
+          onToggleVoice={() => setVoiceOpen((v) => !v)}
+          onOpenRoom={() => setRoomDialogOpen(true)}
         />
       </div>
-        
 
-      <VoicePanel roomId={room.id} userId={user.id} />
+      {/* Collapsible Voice Call panel — stays mounted so calls never drop */}
+      <div className={voiceOpen ? "block" : "hidden"}>
+        <VoicePanel roomId={room.id} userId={user.id} />
+      </div>
 
-      <ChatPanel
-        roomId={room.id}
-        userId={user.id}
-        messages={messages}
-        members={members}
-        setMessages={setMessages}
-        onNewMessageSent={(msg) => {
-          setLatestMessage(msg);
-          if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
-          overlayTimerRef.current = window.setTimeout(() => setLatestMessage(null), 5000);
-        }}
-      />
-    </div>
-  );
+      {/* Room details modal (code, copy, share, members, leave) */}
+      <Dialog open={roomDialogOpen} onOpenChange={setRoomDialogOpen}>
+        <DialogContent className="max-w-sm rounded-3xl">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-lg">Room Details</DialogTitle>
+            <DialogDescription className="text-xs">
+              Share your code or leave this Watch Together room.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 pt-1">
+            <div className="rounded-2xl border border-border/50 bg-background/60 p-3 text-center">
+              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Room code</div>
+              <div className="font-mono text-2xl font-semibold tracking-widest text-primary">{room.code}</div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Users className="h-3.5 w-3.5 text-primary" />
+              <span>{members.map((m) => m.display_name).join(", ") || "Loading..."}</span>
+              <span className="text-border/60">•</span>
+              {members.length >= 2 ? (
+                <span className="flex items-center gap-1 font-medium text-emerald-400">
+                  <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                  Both connected
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 font-medium text-amber-400">
+                  <span className="inline-block h-2 w-2 rounded-full bg-amber-400/80" />
+                  Waiting for partner...
+                </span>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={copyCode} className="flex-1 rounded-full">
+                {copied ? <Check className="mr-1.5 h-4 w-4" /> : <Copy className="mr-1.5 h-4 w-4" />}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+              <Button variant="outline" size="sm" onClick={shareCode} className="flex-1 rounded-full">
+                Share
+              </Button>
+            </div>
+
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full rounded-full text-destructive hover:text-destructive"
+                >
+                  <LogOut className="mr-1.5 h-4 w-4" /> Leave Room
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Leave Room?</AlertDialogTitle>
+                  <AlertDialogDescription>You will disconnect from the room.</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={onLeave}>Leave</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ChatPanel
+        roomId={room.id}
+        userId={user.id}
+        messages={messages}
+        members={members}
+        setMessages={setMessages}
+        onNewMessageSent={(msg) => {
+          setLatestMessage(msg);
+          if (overlayTimerRef.current) window.clearTimeout(overlayTimerRef.current);
+          overlayTimerRef.current = window.setTimeout(() => setLatestMessage(null), 5000);
+        }}
+      />
+    </div>
+  );
 }
             
 /* ---------------- Video Panel with Low-Latency Sync & Drive ---------------- */
