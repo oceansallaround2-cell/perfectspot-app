@@ -1946,11 +1946,12 @@ function YouTubePlayer({
     } finally {
       setTimeout(() => {
         isSyncingFromRemoteRef.current = false;
-      }, 500);
+      }, 800);
     }
   }, [remoteAction]);
 
-  // Periodic drift check: auto-catchup if one user lags by > 3 seconds
+  // Strict 10-second continuous synchronization:
+  // Every 10 seconds, checks both players. If drift > 1.5 seconds, corrects immediately!
   useEffect(() => {
     if (!room.is_playing) return;
 
@@ -1963,24 +1964,22 @@ function YouTubePlayer({
         const target = getCalculatedTime();
         const drift = Math.abs(cur - target);
 
-        // If drift is between 3 and 10 seconds, silently snap back into sync
-        if (drift > 3.0 && drift < 300) {
+        // If drift is over 1.5 seconds, snap to exact target immediately
+        if (drift > 1.5 && drift < 3600) {
           isSyncingFromRemoteRef.current = true;
           p.seekTo(target, true);
           setTimeout(() => {
             isSyncingFromRemoteRef.current = false;
-          }, 400);
+          }, 800);
         }
       } catch {
         /* noop */
       }
-    }, 2500);
+    }, 10000); // Checked every 10 seconds
 
     return () => clearInterval(interval);
   }, [room.is_playing, getCalculatedTime]);
-
-  return <div ref={containerRef} className="h-full w-full" />;
-          }
+          
           
 /* ---------------- WebRTC Voice Chat ---------------- */
 
