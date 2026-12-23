@@ -1029,20 +1029,26 @@ function VideoPanel({
     setDriveInput("");
     toast.success("Loaded Drive video on both devices");
   };
-
   // YouTube / Direct Play/Pause
   const togglePlay = () => {
     let current = roomRef.current.position_seconds;
+    const nextPlay = !roomRef.current.is_playing;
+
     if (ytId && ytPlayerRef.current) {
       try {
         const t = ytPlayerRef.current.getCurrentTime();
         if (typeof t === "number" && !isNaN(t) && t > 0) current = t;
-      } catch {}
+        if (nextPlay) ytPlayerRef.current.playVideo();
+        else ytPlayerRef.current.pauseVideo();
+      } catch {
+        /* noop */
+      }
     } else if (videoRef.current) {
       current = videoRef.current.currentTime;
+      if (nextPlay) void videoRef.current.play().catch(() => {});
+      else videoRef.current.pause();
     }
 
-    const nextPlay = !roomRef.current.is_playing;
     executeSync(nextPlay ? "play" : "pause", { is_playing: nextPlay, position_seconds: current });
   };
 
@@ -1053,19 +1059,14 @@ function VideoPanel({
       try {
         const t = ytPlayerRef.current.getCurrentTime();
         if (typeof t === "number" && !isNaN(t)) current = t;
-      } catch {}
+      } catch {
+        /* noop */
+      }
     } else if (videoRef.current) {
       current = videoRef.current.currentTime;
     }
-
-    const next = Math.max(0, current + delta);
-    if (ytId && ytPlayerRef.current) {
-      ytPlayerRef.current.seekTo(next, true);
-    } else if (videoRef.current) {
-      videoRef.current.currentTime = next;
-    }
-    executeSync("seek", { position_seconds: next });
-  };
+    
+  
 
   // YouTube Catch Up button
   const catchUpToPartner = useCallback(async () => {
