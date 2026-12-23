@@ -1355,13 +1355,14 @@ function YouTubePlayer({
             if (isSyncingFromRemoteRef.current) return;
             const data = (event as { data: number })?.data;
             if (!playerRef.current) return;
-            const curTime = playerRef.current.getCurrentTime();
-            const safeTime = curTime > 0 ? curTime : room.position_seconds;
+                        const curTime = playerRef.current.getCurrentTime();
+            const latestRoom = roomRef.current;
+            const safeTime = curTime > 0 ? curTime : latestRoom.position_seconds;
 
             // 1 = PLAYING, 2 = PAUSED
-            if (data === 1 && !room.is_playing) {
+            if (data === 1 && !latestRoom.is_playing) {
               onLocalAction("play", safeTime);
-            } else if (data === 2 && room.is_playing) {
+            } else if (data === 2 && latestRoom.is_playing) {
               onLocalAction("pause", safeTime);
             }
           },
