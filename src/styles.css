@@ -253,11 +253,10 @@ button:not(:disabled):active { transform: scale(0.97); }
 
   .authed-app[data-watch-keyboard-open="true"] .watch-video-frame {
     width: 100%;
-    max-height: min(38dvh, 18rem);
+    max-height: min(46dvh, 22rem);
     aspect-ratio: 16 / 9;
     margin-inline: auto;
   }
-  
 
   .authed-app[data-watch-keyboard-open="true"] .watch-chat-panel {
     position: sticky;
@@ -266,9 +265,10 @@ button:not(:disabled):active { transform: scale(0.97); }
   }
 
   .authed-app[data-watch-keyboard-open="true"] .watch-chat-messages {
-    max-height: min(8rem, 20dvh);
+    max-height: min(9rem, 22dvh);
   }
 }
+
 
     
 
