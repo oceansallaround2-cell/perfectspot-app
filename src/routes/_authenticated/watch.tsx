@@ -23,6 +23,7 @@ import {
   X,
   Clock,
   Zap,
+  Phone,
 } from "lucide-react";
 
 import { ReactionsProvider, ReactionBar } from "@/components/Reactions";
