@@ -1062,13 +1062,21 @@ function VideoPanel({
       } catch {
         /* noop */
       }
-    } else if (videoRef.current) {
+        } else if (videoRef.current) {
       current = videoRef.current.currentTime;
     }
-    
-  
+
+    const next = Math.max(0, current + delta);
+    if (ytId && ytPlayerRef.current) {
+      ytPlayerRef.current.seekTo(next, true);
+    } else if (videoRef.current) {
+      videoRef.current.currentTime = next;
+    }
+    executeSync("seek", { position_seconds: next });
+  };
 
   // YouTube Catch Up button
+  
   const catchUpToPartner = useCallback(async () => {
     const { data } = await supabase
       .from("watch_rooms")
