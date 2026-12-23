@@ -1078,6 +1078,691 @@ function VideoPanel({
           >
             {room.is_playing ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}
             {room.is_playing ? "Pause" : "Play Together"}
+function VideoPanel({
+  room,
+  setRoom,
+  userId,
+  latestMessage,
+  senderName,
+  isCurrentUser,
+  membersCount,
+}: {
+  room: Room;
+  setRoom: (r: Room) => void;
+  userId: string;
+  latestMessage: Message | null;
+  senderName: string;
+  isCurrentUser: boolean;
+  membersCount: number;
+}) {
+  const [urlInput, setUrlInput] = useState(room.video_url ?? "");
+  const [driveInput, setDriveInput] = useState("");
+  const [driveDialogOpen, setDriveDialogOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayer | null>(null);
+  const broadcastChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const [remoteAction, setRemoteAction] = useState<PlaybackEvent | null>(null);
+
+  // Google Drive Live Timestamp Sharing States
+  const [myDriveTime, setMyDriveTime] = useState<number>(room.position_seconds || 0);
+  const [myDrivePlaying, setMyDrivePlaying] = useState<boolean>(room.is_playing || false);
+  const [partnerDriveState, setPartnerDriveState] = useState<{
+    time: number;
+    isPlaying: boolean;
+    updatedAt: number;
+  } | null>(null);
+  const [setDriveTimeOpen, setSetDriveTimeOpen] = useState(false);
+  const [manualDriveTimeInput, setManualDriveTimeInput] = useState("");
+
+  useEffect(() => {
+    setUrlInput(room.video_url ?? "");
+  }, [room.video_url]);
+
+  const ytId = useMemo(() => (room.video_url ? parseYouTubeId(room.video_url) : null), [room.video_url]);
+  const driveId = useMemo(
+    () => (room.video_url && !ytId ? parseDriveFileId(room.video_url) : null),
+    [room.video_url, ytId],
+  );
+
+  // Dedicated sub-50ms broadcast channel for instant playback coordination & Drive live position sharing
+  useEffect(() => {
+    const ch = supabase.channel(`watch-playback-${room.id}`, {
+      config: { broadcast: { self: false } },
+    });
+
+    ch.on("broadcast", { event: "playback_sync" }, ({ payload }) => {
+      const event = payload as PlaybackEvent;
+      if (!event || event.sender_id === userId) return;
+
+      setRoom({
+        ...room,
+        is_playing: event.is_playing,
+        position_seconds: event.position_seconds,
+        last_sync_at: event.last_sync_at,
+        video_url: event.video_url !== undefined ? event.video_url : room.video_url,
+      });
+
+      setRemoteAction(event);
+    });
+        // Google Drive Live Ping Listener (every 1-2s)
+    ch.on("broadcast", { event: "drive_time_ping" }, ({ payload }) => {
+      if (!payload || payload.sender_id === userId) return;
+      setPartnerDriveState({
+        time: payload.time,
+        isPlaying: payload.is_playing,
+        updatedAt: payload.updated_at,
+      });
+    });
+
+    // Google Drive Action Communicator (play, pause, seek toasts)
+    ch.on("broadcast", { event: "drive_action" }, ({ payload }) => {
+      if (!payload || payload.sender_id === userId) return;
+      const partner = senderName || "Partner";
+      if (payload.action === "pause") {
+        toast.info(`⏸ ${partner} paused at ${formatTime(payload.time)}`);
+      } else if (payload.action === "play") {
+        toast.info(`▶ ${partner} resumed at ${formatTime(payload.time)}`);
+      } else if (payload.action === "seek") {
+        toast.info(`⏩ ${partner} jumped to ${formatTime(payload.time)}`);
+      }
+    });
+
+    ch.subscribe();
+    broadcastChannelRef.current = ch;
+
+    return () => {
+      supabase.removeChannel(ch);
+      broadcastChannelRef.current = null;
+    };
+  }, [room.id, userId, setRoom, senderName]);
+
+  // Dual-dispatch: Send fast realtime broadcast to partner + persist state to database
+  const executeSync = useCallback(
+    async (
+      action: "play" | "pause" | "seek" | "change_video",
+      patch: { is_playing?: boolean; position_seconds?: number; video_url?: string | null },
+    ) => {
+      const now = new Date().toISOString();
+      const updatedIsPlaying = patch.is_playing !== undefined ? patch.is_playing : room.is_playing;
+      const updatedPos = patch.position_seconds !== undefined ? patch.position_seconds : room.position_seconds;
+      const updatedUrl = patch.video_url !== undefined ? patch.video_url : room.video_url;
+
+      setRoom({
+        ...room,
+        is_playing: updatedIsPlaying,
+        position_seconds: updatedPos,
+        last_sync_at: now,
+        video_url: updatedUrl,
+      });
+
+      broadcastChannelRef.current?.send({
+        type: "broadcast",
+        event: "playback_sync",
+        payload: {
+          action,
+          is_playing: updatedIsPlaying,
+          position_seconds: updatedPos,
+          last_sync_at: now,
+          sender_id: userId,
+          video_url: updatedUrl,
+        } satisfies PlaybackEvent,
+      });
+
+      await supabase
+        .from("watch_rooms")
+        .update({
+          is_playing: updatedIsPlaying,
+          position_seconds: updatedPos,
+          last_sync_at: now,
+          video_url: updatedUrl,
+        })
+        .eq("id", room.id);
+    },
+    [room, userId, setRoom],
+  );
+
+  // Google Drive: local timer tick when playing
+  useEffect(() => {
+    if (!driveId || !myDrivePlaying) return;
+    const interval = setInterval(() => {
+      setMyDriveTime((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [driveId, myDrivePlaying]);
+
+  // Google Drive: continuous live broadcast every 1.5 seconds
+  useEffect(() => {
+    if (!driveId) return;
+    const interval = setInterval(() => {
+      broadcastChannelRef.current?.send({
+        type: "broadcast",
+        event: "drive_time_ping",
+        payload: {
+          sender_id: userId,
+          time: myDriveTime,
+          is_playing: myDrivePlaying,
+          updated_at: Date.now(),
+        },
+      });
+    }, 1500);
+    return () => clearInterval(interval);
+  }, [driveId, userId, myDriveTime, myDrivePlaying]);
+
+  // Google Drive Controls Handlers
+  const toggleDrivePlay = () => {
+    const nextPlay = !myDrivePlaying;
+    setMyDrivePlaying(nextPlay);
+    broadcastChannelRef.current?.send({
+      type: "broadcast",
+      event: "drive_action",
+      payload: {
+        sender_id: userId,
+        action: nextPlay ? "play" : "pause",
+        time: myDriveTime,
+      },
+    });
+  };
+
+  const seekDriveRelative = (delta: number) => {
+    const next = Math.max(0, myDriveTime + delta);
+    setMyDriveTime(next);
+    broadcastChannelRef.current?.send({
+      type: "broadcast",
+      event: "drive_action",
+      payload: {
+        sender_id: userId,
+        action: "seek",
+        time: next,
+      },
+    });
+  };
+
+  const matchPartnerDriveTime = () => {
+    if (!partnerDriveState) return;
+    setMyDriveTime(partnerDriveState.time);
+    toast.success(`Matched partner's time (${formatTime(partnerDriveState.time)})`);
+    broadcastChannelRef.current?.send({
+      type: "broadcast",
+      event: "drive_action",
+      payload: {
+        sender_id: userId,
+        action: "seek",
+        time: partnerDriveState.time,
+      },
+    });
+  };
+  const applyManualDriveTime = () => {
+    const trimmed = manualDriveTimeInput.trim();
+    if (!trimmed) return;
+    let seconds = 0;
+    if (trimmed.includes(":")) {
+      const parts = trimmed.split(":").map((p) => parseInt(p, 10));
+      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+        seconds = parts[0] * 60 + parts[1];
+      } else if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+        seconds = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      }
+    } else {
+      const parsed = parseInt(trimmed, 10);
+      if (!isNaN(parsed)) seconds = parsed;
+    }
+
+    setMyDriveTime(seconds);
+    setSetDriveTimeOpen(false);
+    setManualDriveTimeInput("");
+    toast.success(`Set your time to ${formatTime(seconds)}`);
+    broadcastChannelRef.current?.send({
+      type: "broadcast",
+      event: "drive_action",
+      payload: {
+        sender_id: userId,
+        action: "seek",
+        time: seconds,
+      },
+    });
+  };
+
+  // HTML5 Video synchronization
+  useEffect(() => {
+    if (ytId || driveId) return;
+    const v = videoRef.current;
+    if (!v) return;
+
+    const elapsed = room.is_playing ? Math.max(0, (Date.now() - new Date(room.last_sync_at).getTime()) / 1000) : 0;
+    const target = room.position_seconds + elapsed;
+
+    if (Math.abs(v.currentTime - target) > 1.5) {
+      v.currentTime = target;
+    }
+    if (room.is_playing && v.paused) v.play().catch(() => {});
+    if (!room.is_playing && !v.paused) v.pause();
+  }, [room.is_playing, room.position_seconds, room.last_sync_at, ytId, driveId]);
+
+  const setUrl = async () => {
+    const url = urlInput.trim();
+    if (!url) return;
+    await executeSync("change_video", { video_url: url, position_seconds: 0, is_playing: false });
+    toast.success("Loaded video on both devices");
+  };
+
+  const handleDriveLoad = async () => {
+    const input = driveInput.trim();
+    if (!input) return;
+    const extracted = parseDriveFileId(input) ?? input;
+    const fullUrl = `https://drive.google.com/file/d/${extracted}/preview`;
+    await executeSync("change_video", { video_url: fullUrl, position_seconds: 0, is_playing: false });
+    setDriveDialogOpen(false);
+    setDriveInput("");
+    toast.success("Loaded Drive video on both devices");
+  };
+
+  // YouTube / Direct Play/Pause
+  const togglePlay = () => {
+    let current = room.position_seconds;
+    if (ytId && ytPlayerRef.current) {
+      try {
+        const t = ytPlayerRef.current.getCurrentTime();
+        if (typeof t === "number" && !isNaN(t) && t > 0) current = t;
+      } catch {}
+    } else if (videoRef.current) {
+      current = videoRef.current.currentTime;
+    }
+
+    const nextPlay = !room.is_playing;
+    executeSync(nextPlay ? "play" : "pause", { is_playing: nextPlay, position_seconds: current });
+  };
+
+  // YouTube / Direct Seeking
+  const seekRelative = (delta: number) => {
+    let current = room.position_seconds;
+    if (ytId && ytPlayerRef.current) {
+      try {
+        const t = ytPlayerRef.current.getCurrentTime();
+        if (typeof t === "number" && !isNaN(t)) current = t;
+      } catch {}
+    } else if (videoRef.current) {
+      current = videoRef.current.currentTime;
+    }
+
+    const next = Math.max(0, current + delta);
+    if (ytId && ytPlayerRef.current) {
+      ytPlayerRef.current.seekTo(next, true);
+    } else if (videoRef.current) {
+      videoRef.current.currentTime = next;
+    }
+    executeSync("seek", { position_seconds: next });
+  };
+
+  // YouTube Catch Up button
+  const catchUpToPartner = useCallback(async () => {
+    const { data } = await supabase
+      .from("watch_rooms")
+      .select("position_seconds, is_playing, last_sync_at")
+      .eq("id", room.id)
+      .single();
+
+    if (data) {
+      const elapsed = data.is_playing ? Math.max(0, (Date.now() - new Date(data.last_sync_at).getTime()) / 1000) : 0;
+      const target = data.position_seconds + elapsed;
+      if (ytPlayerRef.current) ytPlayerRef.current.seekTo(target, true);
+      if (videoRef.current) videoRef.current.currentTime = target;
+      await executeSync("seek", { position_seconds: target, is_playing: data.is_playing });
+      toast.success(`Synced to ${formatTime(target)}`);
+    }
+  }, [room.id, executeSync]);
+
+  // Auto-save last watch to local storage
+  useEffect(() => {
+    if (room.video_url) {
+      try {
+        localStorage.setItem(
+          "perfectspot_last_watch",
+          JSON.stringify({
+            url: room.video_url,
+            time: driveId ? myDriveTime : room.position_seconds ?? 0,
+            savedAt: new Date().toISOString(),
+          }),
+        );
+      } catch {}
+    }
+  }, [room.video_url, room.position_seconds, driveId, myDriveTime]);
+
+  // Drive difference calculation
+  const driveDiff = partnerDriveState ? Math.round(partnerDriveState.time - myDriveTime) : null;
+
+  return (
+    <div
+      className="relative rounded-3xl border border-border/50 bg-card/95 p-4 backdrop-blur-xl transition-all"
+      style={{ boxShadow: "var(--shadow-card)" }}
+    >
+      {/* Source input bar with Drive button */}
+      <div className="mb-3 flex flex-wrap gap-2">
+        <div className="flex min-w-[200px] flex-1 gap-2">
+          <Input
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="Paste YouTube, Drive or .mp4 link"
+            className="rounded-full text-xs sm:text-sm"
+          />
+          <Button onClick={setUrl} size="sm" className="shrink-0 rounded-full">
+            <Link2 className="mr-1 h-3.5 w-3.5" /> Load
+          </Button>
+        </div>
+
+        {/* Google Drive Option */}
+        <Dialog open={driveDialogOpen} onOpenChange={setDriveDialogOpen}>
+          <DialogTrigger asChild>
+            <Button variant="outline" size="sm" className="rounded-full border-primary/40 text-primary">
+              <HardDrive className="mr-1.5 h-3.5 w-3.5 text-primary" /> Google Drive
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md rounded-3xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 font-serif text-lg">
+                <HardDrive className="h-5 w-5 text-primary" /> Watch from Google Drive
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Paste any shared Google Drive video link to watch it together in sync.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3 py-2">
+              <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3 text-xs leading-relaxed text-muted-foreground">
+                <p className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Info className="h-4 w-4 text-primary" /> How to share from Drive:
+                </p>
+                <ol className="mt-1.5 list-inside list-decimal space-y-1">
+                  <li>Right click your video in Google Drive → <b>Share</b>.</li>
+                  <li>Set General access to <b>"Anyone with the link can view"</b>.</li>
+                  <li>Click <b>Copy link</b> and paste it below.</li>
+                </ol>
+              </div>
+
+              <Input
+                value={driveInput}
+                onChange={(e) => setDriveInput(e.target.value)}
+                placeholder="https://drive.google.com/file/d/.../view"
+                className="rounded-full text-xs"
+              />
+
+              <Button onClick={handleDriveLoad} className="w-full rounded-full">
+                Load Drive Video
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Video Container */}
+      <div className="watch-video-frame relative aspect-video overflow-hidden rounded-2xl bg-black shadow-inner transition-[width,height] duration-200">
+        {!room.video_url ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs text-muted-foreground">
+            <Tv className="h-8 w-8 opacity-40 text-primary" />
+            <span>Paste a YouTube link or tap <b>Google Drive</b> to start watching together.</span>
+          </div>
+        ) : ytId ? (
+          <YouTubePlayer
+            videoId={ytId}
+            room={room}
+            remoteAction={remoteAction}
+            onPlayerReady={(player) => {
+              ytPlayerRef.current = player;
+            }}
+            onLocalAction={(action, pos) => {
+              executeSync(action, {
+                is_playing: action === "play",
+                position_seconds: pos,
+              });
+            }}
+          />
+        ) : driveId ? (
+          <div className="relative h-full w-full overflow-hidden bg-black">
+            <iframe
+              src={drivePreviewUrl(driveId)}
+              className="h-full w-full border-0"
+              allow="autoplay; encrypted-media; fullscreen"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <video
+            ref={videoRef}
+            src={room.video_url}
+            controls
+            preload="metadata"
+            playsInline
+            className="h-full w-full object-contain"
+            onPlay={() => executeSync("play", { is_playing: true, position_seconds: videoRef.current?.currentTime ?? 0 })}
+            onPause={() => executeSync("pause", { is_playing: false, position_seconds: videoRef.current?.currentTime ?? 0 })}
+            onSeeked={() => executeSync("seek", { position_seconds: videoRef.current?.currentTime ?? 0 })}
+          />
+        )}
+
+        {/* Live Floating Chat Overlay on top of video */}
+        {latestMessage && (
+          <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-30 flex justify-center">
+            <div
+              className="animate-fade-up flex max-w-[90%] items-center gap-2 rounded-full border border-white/20 px-3.5 py-1.5 shadow-xl backdrop-blur-md"
+              style={{
+                background: isCurrentUser
+                  ? "color-mix(in oklab, var(--primary) 85%, transparent)"
+                  : "rgba(23, 19, 33, 0.85)",
+                color: "#ffffff",
+              }}
+            >
+              <MessageCircle className="h-3 w-3 shrink-0 opacity-70" />
+              <span className="text-[10px] font-semibold opacity-90">{senderName}:</span>
+              <span className="truncate text-xs">
+                {latestMessage.kind === "voice" ? "🎤 Sent a voice note" : latestMessage.message}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* GOOGLE DRIVE: Real-Time Playback-Position Sharing Card */}
+      {driveId && (
+        <div className="mt-3 space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Clock className="h-3.5 w-3.5 text-primary" /> Live Playback Position Sharing
+            </span>
+            <span className="text-[10px] text-muted-foreground">Updates every 1-2s</span>
+          </div>
+          {/* Timestamps Comparison Display */}
+          <div className="grid grid-cols-2 gap-2 text-center">
+            {/* My Screen */}
+            <div className="rounded-xl border border-border/50 bg-background/60 p-2">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">My Screen</div>
+              <div className="flex items-center justify-center gap-1.5 font-mono text-base font-bold text-primary">
+                {formatTime(myDriveTime)}
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    myDrivePlaying ? "animate-pulse bg-emerald-400" : "bg-amber-400"
+                  }`}
+                  title={myDrivePlaying ? "Playing" : "Paused"}
+                />
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                {myDrivePlaying ? "Playing" : "Paused"}
+              </div>
+            </div>
+
+            {/* Partner's Screen */}
+            <div className="rounded-xl border border-border/50 bg-background/60 p-2">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                {senderName ? `${senderName}'s Screen` : "Partner's Screen"}
+              </div>
+              <div className="flex items-center justify-center gap-1.5 font-mono text-base font-bold text-foreground">
+                {partnerDriveState ? formatTime(partnerDriveState.time) : "--:--"}
+                {partnerDriveState && (
+                  <span
+                    className={`inline-block h-2 w-2 rounded-full ${
+                      partnerDriveState.isPlaying ? "animate-pulse bg-emerald-400" : "bg-amber-400"
+                    }`}
+                    title={partnerDriveState.isPlaying ? "Playing" : "Paused"}
+                  />
+                )}
+              </div>
+              <div className="text-[10px] text-muted-foreground">
+                {partnerDriveState
+                  ? partnerDriveState.isPlaying
+                    ? "Playing"
+                    : "Paused"
+                  : "Connecting..."}
+              </div>
+            </div>
+          </div>
+
+          {/* Status & Delta Comparison Badge */}
+          {partnerDriveState ? (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-background/80 px-2.5 py-1.5 text-xs">
+              <div className="flex items-center gap-1.5">
+                {Math.abs(driveDiff ?? 0) <= 2 ? (
+                  <span className="font-medium text-emerald-400">
+                    🟢 Perfectly in sync! (within 2s)
+                  </span>
+                ) : (driveDiff ?? 0) > 2 ? (
+                  <span className="font-medium text-amber-300">
+                    ⚡ {senderName || "Partner"} is {driveDiff}s ahead ({formatTime(partnerDriveState.time)})
+                  </span>
+                ) : (
+                  <span className="font-medium text-sky-300">
+                    ⏳ You are {Math.abs(driveDiff ?? 0)}s ahead of {senderName || "partner"}
+                  </span>
+                )}
+              </div>
+
+              {/* Match Partner's Time Button */}
+              {Math.abs(driveDiff ?? 0) > 2 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={matchPartnerDriveTime}
+                  className="h-6 rounded-full px-2.5 text-[11px] font-medium text-primary"
+                >
+                  <Zap className="mr-1 h-3 w-3" /> Match Partner ({formatTime(partnerDriveState.time)})
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="text-center text-[11px] text-muted-foreground">
+              Waiting for partner to connect and share timestamp...
+            </div>
+          )}
+
+          {/* Drive Action & Nudge Controls Bar */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => seekDriveRelative(-60)}
+              className="h-7 rounded-full px-2 text-xs"
+              title="Step back 1 minute"
+            >
+              -1m
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => seekDriveRelative(-10)}
+              className="h-7 rounded-full px-2 text-xs"
+              title="Step back 10 seconds"
+            >
+              -10s
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={toggleDrivePlay}
+              className="btn-romantic h-7 rounded-full px-3 text-xs font-medium"
+            >
+              {myDrivePlaying ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}
+              {myDrivePlaying ? "Pause" : "Play"}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => seekDriveRelative(10)}
+              className="h-7 rounded-full px-2 text-xs"
+              title="Step forward 10 seconds"
+            >
+              +10s
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => seekDriveRelative(60)}
+              className="h-7 rounded-full px-2 text-xs"
+              title="Step forward 1 minute"
+            >
+              +1m
+            </Button>
+
+            {/* Manual Set Time Dialog */}
+            <Dialog open={setDriveTimeOpen} onOpenChange={setSetDriveTimeOpen}>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm" className="h-7 rounded-full px-2.5 text-xs">
+                  Set My Time
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-xs rounded-2xl">
+                <DialogHeader>
+                  <DialogTitle className="text-base font-serif">Set Your Drive Timestamp</DialogTitle>
+                  <DialogDescription className="text-xs">
+                    Type where you are on your Drive video (e.g. <code>14:20</code> or <code>860</code>).
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-3 pt-2">
+                  <Input
+                    value={manualDriveTimeInput}
+                    onChange={(e) => setManualDriveTimeInput(e.target.value)}
+                    placeholder="mm:ss or seconds (e.g. 14:20)"
+                    className="rounded-full text-xs"
+                  />
+                  <Button onClick={applyManualDriveTime} className="w-full rounded-full">
+                    Update My Time
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+      )}
+
+      {/* YOUTUBE / DIRECT MP4: Synchronized Controls Bar */}
+      {ytId && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => seekRelative(-60)}
+            className="h-8 rounded-full px-2.5 text-xs"
+            title="Back 1 minute"
+          >
+            -1m
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => seekRelative(-10)}
+            className="h-8 rounded-full px-2.5 text-xs"
+            title="Back 10 seconds"
+          >
+            -10s
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={togglePlay}
+            className="btn-romantic h-8 rounded-full px-4 text-xs font-medium"
+          >
+            {room.is_playing ? <Pause className="mr-1 h-3.5 w-3.5" /> : <Play className="mr-1 h-3.5 w-3.5" />}
+            {room.is_playing ? "Pause" : "Play Together"}
           </Button>
 
           <Button
@@ -1118,7 +1803,6 @@ function VideoPanel({
     </div>
   );
 }
-
 
 /* ---------------- Enhanced YouTube API Player ---------------- */
 
