@@ -57,11 +57,16 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+    useEffect(() => {
+    let active = true;
     supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/dashboard", replace: true });
+      if (active && data.session) navigate({ to: "/dashboard", replace: true });
     });
+    return () => {
+      active = false;
+    };
   }, [navigate]);
+  
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
